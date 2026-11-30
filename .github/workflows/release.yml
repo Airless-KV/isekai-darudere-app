@@ -58,6 +58,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -148,16 +150,36 @@ jobs:
           fi
           ls -la dist/release
 
+      - name: Check if Android app changed
+        id: apk_check
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            echo "build_apk=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          prev_tag=$(git describe --tags --abbrev=0 2>/dev/null || true)
+          if [ -z "$prev_tag" ]; then
+            echo "build_apk=true" >> "$GITHUB_OUTPUT"
+          elif ! git diff --quiet "$prev_tag"..HEAD -- app/ gradle/ build.gradle* settings.gradle* gradlew; then
+            echo "build_apk=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No Android app changes since $prev_tag — skipping APK build."
+            echo "build_apk=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Set up JDK 17
+        if: steps.apk_check.outputs.build_apk == 'true'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Set up Gradle
+        if: steps.apk_check.outputs.build_apk == 'true'
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build Android APK
+        if: steps.apk_check.outputs.build_apk == 'true'
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug
