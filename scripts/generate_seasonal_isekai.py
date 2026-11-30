@@ -1276,78 +1276,104 @@ def main(argv: list[str] | None = None) -> int:
         year=args.year,
         next_season=args.next_season,
     )
-    slug = str(year) if season.upper() == "ALL" else f"{season.lower()}-{year}"
+    if args.compile_year:
+        season = "ALL"
+        slug = str(year)
+        target_seasons = ("WINTER", "SPRING", "SUMMER", "FALL")
+    else:
+        slug = f"{season.lower()}-{year}"
+        target_seasons = (season,)
     allowed_formats = {fmt.strip().upper() for fmt in args.formats.split(",") if fmt.strip()}
 
     # Pace Jikan at ~1 req/s (well below 3 req/s & 60 req/min) to avoid 429s
     jikan_limiter = RateLimiter(1.5)
     anilist_limiter = RateLimiter(0.75)
 
-    sources_used: list[str] = []
+    sources_used_set: list[str] = []
     source_errors: list[str] = []
-    jikan_raw: list[dict[str, Any]] = []
-    anilist_raw: list[dict[str, Any]] = []
+    all_entries: list[dict[str, Any]] = []
+    seen_keys: set[tuple[Any, ...]] = set()
 
-    if args.source in ("both", "jikan"):
-        try:
-            jikan_raw = fetch_jikan_season(
-                year,
-                season,
-                tag_name=tag_name,
-                mal_genre_id=mal_genre_id,
-                include_continuing=args.include_continuing,
-                include_adult=args.include_adult,
-                limiter=jikan_limiter,
-            )
-            sources_used.append("jikan")
-        except RuntimeError as exc:
-            source_errors.append(f"jikan: {exc}")
-            print(f"Warning: Jikan fetch failed ({exc})", file=sys.stderr)
+    for cur_season in target_seasons:
+        jikan_raw: list[dict[str, Any]] = []
+        anilist_raw: list[dict[str, Any]] = []
+        cur_sources: list[str] = []
 
-    if args.source in ("both", "anilist"):
-        try:
-            anilist_raw = fetch_anilist_season(
-                year,
-                season,
-                tag_name=tag_name,
-                include_continuing=args.include_continuing,
-                include_adult=args.include_adult,
-                limiter=anilist_limiter,
-            )
-            sources_used.append("anilist")
-        except RuntimeError as exc:
-            source_errors.append(f"anilist: {exc}")
-            print(f"Warning: AniList fetch failed ({exc})", file=sys.stderr)
+        if args.source in ("both", "jikan"):
+            try:
+                jikan_raw = fetch_jikan_season(
+                    year,
+                    cur_season,
+                    tag_name=tag_name,
+                    mal_genre_id=mal_genre_id,
+                    include_continuing=args.include_continuing,
+                    include_adult=args.include_adult,
+                    limiter=jikan_limiter,
+                )
+                cur_sources.append("jikan")
+                if "jikan" not in sources_used_set:
+                    sources_used_set.append("jikan")
+            except RuntimeError as exc:
+                source_errors.append(f"jikan: {exc}")
+                print(f"Warning: Jikan fetch failed ({exc})", file=sys.stderr)
 
+        if args.source in ("both", "anilist"):
+            try:
+                anilist_raw = fetch_anilist_season(
+                    year,
+                    cur_season,
+                    tag_name=tag_name,
+                    include_continuing=args.include_continuing,
+                    include_adult=args.include_adult,
+                    limiter=anilist_limiter,
+                )
+                cur_sources.append("anilist")
+                if "anilist" not in sources_used_set:
+                    sources_used_set.append("anilist")
+            except RuntimeError as exc:
+                source_errors.append(f"anilist: {exc}")
+                print(f"Warning: AniList fetch failed ({exc})", file=sys.stderr)
+
+        if not cur_sources:
+            continue
+
+        def relation_fallback(mal_id: int) -> list[dict[str, Any]]:
+            if "jikan" not in cur_sources:
+                return []
+            try:
+                return fetch_jikan_relations(mal_id, limiter=jikan_limiter)
+            except RuntimeError as exc:
+                print(f"Warning: failed to fetch Jikan relations for mal_id={mal_id}: {exc}", file=sys.stderr)
+                return []
+
+        season_entries = merge_and_filter_entries(
+            jikan_raw,
+            anilist_raw,
+            allowed_formats=allowed_formats,
+            jikan_relation_lookup=relation_fallback,
+        )
+        if anilist_raw:
+            expand_anilist_prequels(season_entries, limiter=anilist_limiter)
+
+        gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
+        if gemini_key and len(cur_sources) >= 2 and tag_name.strip().lower() == "isekai":
+            gemini_limiter = RateLimiter(4.2)
+            both = [e for e in season_entries if len(e.get("discovered_via") or []) >= 2]
+            leftovers = [e for e in season_entries if len(e.get("discovered_via") or []) < 2]
+            if leftovers:
+                season_entries = both + filter_leftovers_via_gemini(leftovers, gemini_key, limiter=gemini_limiter)
+
+        for e in season_entries:
+            k = (e.get("mal_id"), e.get("anilist_id"), e.get("title"))
+            if k not in seen_keys:
+                seen_keys.add(k)
+                all_entries.append(e)
+
+    sources_used = sources_used_set
     if not sources_used:
         print(f"Error: all requested sources failed ({'; '.join(source_errors)})", file=sys.stderr)
         return 1
-
-    def relation_fallback(mal_id: int) -> list[dict[str, Any]]:
-        if "jikan" not in sources_used:
-            return []
-        try:
-            return fetch_jikan_relations(mal_id, limiter=jikan_limiter)
-        except RuntimeError as exc:
-            print(f"Warning: failed to fetch Jikan relations for mal_id={mal_id}: {exc}", file=sys.stderr)
-            return []
-
-    entries = merge_and_filter_entries(
-        jikan_raw,
-        anilist_raw,
-        allowed_formats=allowed_formats,
-        jikan_relation_lookup=relation_fallback,
-    )
-    if anilist_raw:
-        expand_anilist_prequels(entries, limiter=anilist_limiter)
-
-    gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    if gemini_key and len(sources_used) >= 2 and tag_name.strip().lower() == "isekai":
-        gemini_limiter = RateLimiter(4.2)
-        both = [e for e in entries if len(e.get("discovered_via") or []) >= 2]
-        leftovers = [e for e in entries if len(e.get("discovered_via") or []) < 2]
-        if leftovers:
-            entries = both + filter_leftovers_via_gemini(leftovers, gemini_key, limiter=gemini_limiter)
+    entries = all_entries
 
     dataset = build_dataset(season, year, sources_used, entries, tag=tag_name, tag_slug=tag_slug)
 
