@@ -488,6 +488,8 @@ def fetch_jikan_relations(
     limiter: RateLimiter | None = None,
 ) -> list[dict[str, Any]]:
     """Fetch anime-only franchise relations for a single MAL ID from Jikan v4."""
+    if os.environ.get("MAL_CLIENT_ID", "").strip():
+        return []
     url = f"{JIKAN_BASE_URL}/anime/{mal_id}/relations"
     body = request_fn(url, limiter=limiter)
     relations: list[dict[str, Any]] = []
