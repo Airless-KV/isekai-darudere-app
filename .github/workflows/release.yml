@@ -286,6 +286,18 @@ jobs:
           if not non_empty and md_files:
               non_empty.append(format_md(Path(md_files[0]).read_text(encoding="utf-8")))
 
+          def wrap_table_details(md_text: str) -> str:
+              lines = md_text.splitlines()
+              table_start = next((i for i, l in enumerate(lines) if l.startswith("| Cover |")), None)
+              if table_start is None:
+                  return md_text
+              before = "\n".join(lines[:table_start]).rstrip()
+              table = "\n".join(lines[table_start:]).strip()
+              return f"{before}\n\n<details>\n<summary>View Table</summary>\n\n{table}\n\n</details>"
+
+          if len(non_empty) > 1:
+              non_empty = [wrap_table_details(s) for s in non_empty]
+
           body = "\n\n---\n\n".join(non_empty)
           if len(body) > 120000:
               body = body[:119500] + "\n\n*(Truncated due to GitHub Release body size limit — see attached `.md` assets for full tables.)*"
