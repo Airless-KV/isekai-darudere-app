@@ -213,7 +213,7 @@ def request_json(
     limiter: RateLimiter | None = None,
     sleep_fn: Callable[[float], None] = time.sleep,
     max_retries: int = 3,
-    timeout: int = 12,
+    timeout: int = 30,
 ) -> dict[str, Any]:
     """Perform an HTTP JSON request with polite pacing and exponential backoff on 429/5xx."""
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
@@ -973,7 +973,7 @@ def main(argv: list[str] | None = None) -> int:
     allowed_formats = {fmt.strip().upper() for fmt in args.formats.split(",") if fmt.strip()}
 
     # Pace Jikan at ~1 req/s (well below 3 req/s & 60 req/min) to avoid 429s
-    jikan_limiter = RateLimiter(1.1)
+    jikan_limiter = RateLimiter(1.5)
     anilist_limiter = RateLimiter(0.75)
 
     sources_used: list[str] = []
