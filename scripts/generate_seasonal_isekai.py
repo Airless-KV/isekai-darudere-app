@@ -120,6 +120,10 @@ query ($page: Int, $perPage: Int, $season: MediaSeason, $seasonYear: Int,
         large
       }
       averageScore
+      tags {
+        name
+        rank
+      }
       studios(isMain: true) {
         nodes {
           name
@@ -590,6 +594,20 @@ def fetch_anilist_season(
             if item.get("id") not in seen_ids:
                 seen_ids.add(item.get("id"))
                 media.append(item)
+
+    if tag_name.strip().lower() not in ANILIST_OFFICIAL_GENRES:
+        target = tag_name.strip().lower()
+        filtered: list[dict[str, Any]] = []
+        for item in media:
+            item_tags = item.get("tags")
+            if item_tags is None:
+                filtered.append(item)
+            elif any(
+                (t.get("name") or "").strip().lower() == target and (t.get("rank") or 0) >= 50
+                for t in item_tags
+            ):
+                filtered.append(item)
+        return filtered
 
     return media
 
