@@ -115,7 +115,16 @@ jobs:
             fi
             if [ "$MODE" = "yearly" ] || [ "$MODE" = "all" ]; then
               current_year=$(date +%Y)
-              for y in $(seq 2010 "$current_year"); do
+              if [ "$MODE" = "yearly" ]; then
+                target_year="${{ inputs.year }}"
+                if [ -z "$target_year" ]; then
+                  target_year="$current_year"
+                fi
+                years="$target_year"
+              else
+                years=$(seq 2010 "$current_year")
+              fi
+              for y in $years; do
                 for s in winter spring summer fall; do
                   python3 scripts/generate_seasonal_isekai.py --mal-xml --season "$s" --year "$y" --out-dir "dist/release" $TAG_ARG
                 done
@@ -180,42 +189,57 @@ jobs:
       - name: Prepare release notes body
         id: notes
         run: |
-          md_file=$(ls dist/release/*.md 2>/dev/null | head -n 1 || true)
-          if [ -n "$md_file" ]; then
-            python3 - "$md_file" <<'EOF'
-          import sys, urllib.parse
+          if ls dist/release/*.md >/dev/null 2>&1; then
+            python3 - <<'EOF'
+          import glob, urllib.parse
           from collections import Counter
           from pathlib import Path
 
-          src = Path(sys.argv[1]).read_text(encoding="utf-8").splitlines()
+          md_files = sorted(glob.glob("dist/release/*.md"))
           colors = {"PREQUEL": "blue", "SEQUEL": "purple", "SPIN_OFF": "orange", "SIDE_STORY": "yellow", "PARENT": "teal", "ALTERNATIVE": "lightgrey"}
-          out = []
-          for line in src:
-              if line.startswith("| ") and not line.startswith("| Cover |") and not line.startswith("| --- |"):
-                  parts = line.split(" | ")
-                  if len(parts) >= 12:
-                      score_col = parts[4].strip()
-                      if score_col and score_col != "—":
-                          try:
-                              val = float(score_col)
-                              sc = "brightgreen" if val >= 7.5 else ("yellow" if val >= 6.0 else "red")
-                          except ValueError:
-                              sc = "lightgrey"
-                          parts[4] = f"![{score_col}](https://img.shields.io/badge/{urllib.parse.quote(score_col)}-{sc}?style=for-the-badge)"
-                      rel_col = parts[10]
-                      if rel_col == "New Anime":
-                          parts[10] = "![New Anime](https://img.shields.io/badge/New%20Anime-brightgreen?style=for-the-badge)"
-                      else:
-                          counts = Counter(item.split(":", 1)[0].strip() for item in rel_col.split("<br>") if ":" in item)
-                          badges = []
-                          for rtype, cnt in counts.items():
-                              c = colors.get(rtype, "informational")
-                              label = urllib.parse.quote(rtype.replace("_", " "))
-                              badges.append(f"![{rtype}-{cnt}](https://img.shields.io/badge/{label}-{cnt}-{c}?style=for-the-badge)")
-                          parts[10] = " ".join(badges) if badges else rel_col
-                      line = " | ".join(parts)
-              out.append(line)
-          Path("dist/release-body.md").write_text("\n".join(out) + "\n", encoding="utf-8")
+
+          def format_md(text: str) -> str:
+              out = []
+              for line in text.splitlines():
+                  if line.startswith("| ") and not line.startswith("| Cover |") and not line.startswith("| --- |"):
+                      parts = line.split(" | ")
+                      if len(parts) >= 12:
+                          score_col = parts[4].strip()
+                          if score_col and score_col != "—":
+                              try:
+                                  val = float(score_col)
+                                  sc = "brightgreen" if val >= 7.5 else ("yellow" if val >= 6.0 else "red")
+                              except ValueError:
+                                  sc = "lightgrey"
+                              parts[4] = f"![{score_col}](https://img.shields.io/badge/{urllib.parse.quote(score_col)}-{sc}?style=for-the-badge)"
+                          rel_col = parts[10]
+                          if rel_col == "New Anime":
+                              parts[10] = "![New Anime](https://img.shields.io/badge/New%20Anime-brightgreen?style=for-the-badge)"
+                          else:
+                              counts = Counter(item.split(":", 1)[0].strip() for item in rel_col.split("<br>") if ":" in item)
+                              badges = []
+                              for rtype, cnt in counts.items():
+                                  c = colors.get(rtype, "informational")
+                                  label = urllib.parse.quote(rtype.replace("_", " "))
+                                  badges.append(f"![{rtype}-{cnt}](https://img.shields.io/badge/{label}-{cnt}-{c}?style=for-the-badge)")
+                              parts[10] = " ".join(badges) if badges else rel_col
+                          line = " | ".join(parts)
+                  out.append(line)
+              return "\n".join(out)
+
+          non_empty = []
+          for f in md_files:
+              txt = Path(f).read_text(encoding="utf-8")
+              if "Total entries: 0" not in txt:
+                  non_empty.append(format_md(txt))
+
+          if not non_empty and md_files:
+              non_empty.append(format_md(Path(md_files[0]).read_text(encoding="utf-8")))
+
+          body = "\n\n---\n\n".join(non_empty)
+          if len(body) > 120000:
+              body = body[:119500] + "\n\n*(Truncated due to GitHub Release body size limit — see attached `.md` assets for full tables.)*"
+          Path("dist/release-body.md").write_text(body + "\n", encoding="utf-8")
           EOF
             echo "body_path=dist/release-body.md" >> "$GITHUB_OUTPUT"
           else
