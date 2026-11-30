@@ -106,6 +106,12 @@ query ($page: Int, $perPage: Int, $season: MediaSeason, $seasonYear: Int,
         extraLarge
         large
       }
+      averageScore
+      studios(isMain: true) {
+        nodes {
+          name
+        }
+      }
       siteUrl
       isAdult
       nextAiringEpisode {
@@ -484,6 +490,7 @@ def normalize_jikan_entry(
     jpg = images.get("jpg") or {}
     cover_url = jpg.get("large_image_url") or jpg.get("image_url") or ""
     broadcast = raw.get("broadcast") or {}
+    studios = [s.get("name", "") for s in (raw.get("studios") or []) if s.get("name")]
 
     return {
         "id": f"mal-{mal_id}",
@@ -495,6 +502,8 @@ def normalize_jikan_entry(
         "format": _normalize_format(raw.get("type")),
         "status": (raw.get("status") or "").upper(),
         "episodes": raw.get("episodes"),
+        "score": raw.get("score"),
+        "studio": ", ".join(studios),
         "premiered_on": aired_from,
         "broadcast_day": broadcast.get("day") or "",
         "next_airing_at": None,
@@ -546,6 +555,14 @@ def normalize_anilist_entry(raw: dict[str, Any]) -> dict[str, Any]:
             int(next_ep["airingAt"]), tz=dt.timezone.utc
         ).strftime("%Y-%m-%dT%H:%M:%SZ")
 
+    anilist_studios = [
+        s.get("name", "")
+        for s in ((raw.get("studios") or {}).get("nodes") or [])
+        if s.get("name")
+    ]
+    avg_score = raw.get("averageScore")
+    al_score = round(avg_score / 10.0, 2) if isinstance(avg_score, (int, float)) else None
+
     return {
         "id": f"mal-{mal_id}" if mal_id else f"al-{anilist_id}",
         "mal_id": mal_id,
@@ -556,6 +573,8 @@ def normalize_anilist_entry(raw: dict[str, Any]) -> dict[str, Any]:
         "format": _normalize_format(raw.get("format")),
         "status": (raw.get("status") or "").upper(),
         "episodes": raw.get("episodes"),
+        "score": al_score,
+        "studio": ", ".join(anilist_studios),
         "premiered_on": _format_ymd(start.get("year"), start.get("month"), start.get("day")),
         "broadcast_day": "",
         "next_airing_at": airing_at_iso,
@@ -589,6 +608,8 @@ def _merge_entry(jikan_entry: dict[str, Any] | None, anilist_entry: dict[str, An
             ),
             "status": jikan_entry.get("status") or anilist_entry.get("status") or "",
             "episodes": jikan_entry.get("episodes") or anilist_entry.get("episodes"),
+            "score": jikan_entry.get("score") if jikan_entry.get("score") is not None else anilist_entry.get("score"),
+            "studio": jikan_entry.get("studio") or anilist_entry.get("studio") or "",
             "premiered_on": jikan_entry.get("premiered_on") or anilist_entry.get("premiered_on"),
             "broadcast_day": jikan_entry.get("broadcast_day") or "",
             "next_airing_at": anilist_entry.get("next_airing_at"),
@@ -821,6 +842,8 @@ def write_outputs(
                 "title_english",
                 "format",
                 "episodes",
+                "score",
+                "studio",
                 "status",
                 "premiered_on",
                 "is_sequel",
@@ -839,6 +862,8 @@ def write_outputs(
                     e.get("title_english", ""),
                     e.get("format", ""),
                     e.get("episodes") if e.get("episodes") is not None else "",
+                    e.get("score") if e.get("score") is not None else "",
+                    e.get("studio", ""),
                     e.get("status", ""),
                     e.get("premiered_on") or "",
                     "true" if e.get("is_sequel") else "false",
