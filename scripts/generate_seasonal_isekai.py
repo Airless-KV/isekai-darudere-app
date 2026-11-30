@@ -611,7 +611,7 @@ def fetch_anilist_season(
             if item_tags is None:
                 filtered.append(item)
             elif any(
-                (t.get("name") or "").strip().lower() == target and (t.get("rank") or 0) >= 60
+                (t.get("name") or "").strip().lower() == target and (t.get("rank") or 0) >= 20
                 for t in item_tags
             ):
                 filtered.append(item)
