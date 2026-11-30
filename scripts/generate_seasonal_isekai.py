@@ -1218,7 +1218,7 @@ def filter_leftovers_via_gemini(
             "generationConfig": {"responseMimeType": "application/json"},
         }
         verdicts: dict[int, bool] | None = None
-        for model in ("gemini-3.5-flash-lite", "gemma-4-31b-it"):
+        for model in ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemma-4-31b-it"):
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={urllib.parse.quote(api_key)}"
             try:
                 resp = request_fn(url, method="POST", payload=payload, limiter=limiter)
