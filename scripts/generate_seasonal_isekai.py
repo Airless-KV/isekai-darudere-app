@@ -914,10 +914,11 @@ def render_markdown(dataset: dict[str, Any]) -> str:
             schedule = f"{schedule} ({e['broadcast_day']})"
         rels = e.get("relations") or []
         if rels:
-            rel_lines = [
-                f"{r.get('relation_type', 'RELATED')}: {(r.get('title') or '').replace('|', '\\|')}"
-                for r in rels
-            ]
+            rel_lines = []
+            for r in rels:
+                rel_type = r.get("relation_type", "RELATED")
+                rel_title = (r.get("title") or "").replace("|", "\\|")
+                rel_lines.append(f"{rel_type}: {rel_title}")
             rel_summary = "<br>".join(rel_lines)
         else:
             rel_summary = "New Anime"
