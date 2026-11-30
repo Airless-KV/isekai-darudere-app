@@ -118,7 +118,11 @@ query ($page: Int, $perPage: Int, $season: MediaSeason, $seasonYear: Int,
       coverImage {
         extraLarge
         large
+        medium
       }
+      source
+      genres
+      countryOfOrigin
       averageScore
       tags {
         name
@@ -348,6 +352,7 @@ def normalize_mal_v2_entry(node: dict[str, Any]) -> dict[str, Any]:
     alt = node.get("alternative_titles") or {}
     pic = node.get("main_picture") or {}
     studios = [s.get("name", "") for s in (node.get("studios") or []) if s.get("name")]
+    genres = [g.get("name", "") for g in (node.get("genres") or []) if g.get("name")]
 
     return {
         "id": f"mal-{mal_id}",
@@ -361,6 +366,9 @@ def normalize_mal_v2_entry(node: dict[str, Any]) -> dict[str, Any]:
         "episodes": node.get("num_episodes") or None,
         "score": node.get("mean"),
         "studio": ", ".join(studios),
+        "source": (node.get("source") or "").replace("_", " ").title(),
+        "genres": ", ".join(genres),
+        "origin": "",
         "premiered_on": node.get("start_date") or None,
         "broadcast_day": "",
         "next_airing_at": None,
@@ -388,7 +396,7 @@ def fetch_mal_v2_season(
     """Fetch seasonal anime from official MAL API v2 and filter to matching tag/genre."""
     entries: list[dict[str, Any]] = []
     seen_ids: set[int] = set()
-    fields = "id,title,alternative_titles,media_type,status,num_episodes,start_date,mean,studios,genres,synopsis,main_picture,nsfw"
+    fields = "id,title,alternative_titles,media_type,status,num_episodes,start_date,mean,studios,genres,source,synopsis,main_picture,nsfw"
     offset = 0
     limit = 100
 
@@ -708,6 +716,9 @@ def normalize_anilist_entry(raw: dict[str, Any]) -> dict[str, Any]:
         "episodes": raw.get("episodes"),
         "score": al_score,
         "studio": ", ".join(anilist_studios),
+        "source": (raw.get("source") or "").replace("_", " ").title(),
+        "genres": ", ".join(raw.get("genres") or []),
+        "origin": raw.get("countryOfOrigin") or "",
         "premiered_on": _format_ymd(start.get("year"), start.get("month"), start.get("day")),
         "broadcast_day": "",
         "next_airing_at": airing_at_iso,
@@ -743,6 +754,9 @@ def _merge_entry(jikan_entry: dict[str, Any] | None, anilist_entry: dict[str, An
             "episodes": jikan_entry.get("episodes") or anilist_entry.get("episodes"),
             "score": jikan_entry.get("score") if jikan_entry.get("score") is not None else anilist_entry.get("score"),
             "studio": jikan_entry.get("studio") or anilist_entry.get("studio") or "",
+            "source": jikan_entry.get("source") or anilist_entry.get("source") or "",
+            "genres": jikan_entry.get("genres") or anilist_entry.get("genres") or "",
+            "origin": anilist_entry.get("origin") or jikan_entry.get("origin") or "",
             "premiered_on": jikan_entry.get("premiered_on") or anilist_entry.get("premiered_on"),
             "broadcast_day": jikan_entry.get("broadcast_day") or "",
             "next_airing_at": anilist_entry.get("next_airing_at"),
@@ -880,8 +894,8 @@ def render_markdown(dataset: dict[str, Any]) -> str:
 
     lines.extend(
         [
-            "| Title | Format | Eps | Score | Studio | Premiere / Broadcast | Sequel? | Related Sequels / OVAs | Links |",
-            "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+            "| Cover | Title | Format | Eps | Score | Studio | Source | Genres | Origin | Premiere / Broadcast | Sequel? | Related Sequels / OVAs | Links |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
         ]
     )
 
@@ -891,6 +905,10 @@ def render_markdown(dataset: dict[str, Any]) -> str:
         eps = str(e["episodes"]) if e.get("episodes") is not None else "?"
         score = str(e["score"]) if e.get("score") is not None else "—"
         studio = (e.get("studio") or "—").replace("|", "\\|")
+        source = (e.get("source") or "—").replace("|", "\\|")
+        genres = (e.get("genres") or "—").replace("|", "\\|")
+        origin = (e.get("origin") or "—").replace("|", "\\|")
+        cover = f'<img src="{e["cover_url"]}" width="48" />' if e.get("cover_url") else "—"
         schedule = e.get("premiered_on") or "TBA"
         if e.get("broadcast_day"):
             schedule = f"{schedule} ({e['broadcast_day']})"
@@ -905,7 +923,7 @@ def render_markdown(dataset: dict[str, Any]) -> str:
         links_str = " · ".join(links) if links else "—"
 
         lines.append(
-            f"| {title} | {fmt} | {eps} | {score} | {studio} | {schedule} | {sequel_badge} | {rel_summary} | {links_str} |"
+            f"| {cover} | {title} | {fmt} | {eps} | {score} | {studio} | {source} | {genres} | {origin} | {schedule} | {sequel_badge} | {rel_summary} | {links_str} |"
         )
 
     lines.append("")
@@ -979,6 +997,9 @@ def write_outputs(
                 "episodes",
                 "score",
                 "studio",
+                "source",
+                "genres",
+                "origin",
                 "status",
                 "premiered_on",
                 "is_sequel",
@@ -999,6 +1020,9 @@ def write_outputs(
                     e.get("episodes") if e.get("episodes") is not None else "",
                     e.get("score") if e.get("score") is not None else "",
                     e.get("studio", ""),
+                    e.get("source", ""),
+                    e.get("genres", ""),
+                    e.get("origin", ""),
                     e.get("status", ""),
                     e.get("premiered_on") or "",
                     "true" if e.get("is_sequel") else "false",
