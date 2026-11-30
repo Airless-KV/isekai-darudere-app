@@ -16,9 +16,9 @@ on:
         default: "seasonal"
         type: choice
         options:
-          - seasonal
           - decades
           - yearly
+          - seasonal
           - all
       release_tag:
         description: "Release tag name (e.g. v2026-fall). Defaults to seasonal-<run_number>."
