@@ -574,14 +574,14 @@ def fetch_anilist_season(
     limiter: RateLimiter | None = None,
 ) -> list[dict[str, Any]]:
     """Fetch seasonal anime matching tag_name (with relations & airing times) from AniList."""
-    is_adult_filter = None if include_adult else False
+    adult_var = {} if include_adult else {"isAdult": False}
     filter_vars = _anilist_filter_variables(tag_name)
     media = _run_anilist_paged_query(
         {
             "season": season.upper(),
             "seasonYear": year,
             **filter_vars,
-            "isAdult": is_adult_filter,
+            **adult_var,
         },
         request_fn=request_fn,
         limiter=limiter,
@@ -592,7 +592,7 @@ def fetch_anilist_season(
             {
                 "status": "RELEASING",
                 **filter_vars,
-                "isAdult": is_adult_filter,
+                **adult_var,
             },
             request_fn=request_fn,
             limiter=limiter,
