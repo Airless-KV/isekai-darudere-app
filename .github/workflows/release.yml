@@ -17,7 +17,9 @@ on:
         type: choice
         options:
           - seasonal
-          - decades
+          - 1980s
+          - 1990s
+          - 2000s
           - yearly
           - all
       release_tag:
@@ -82,8 +84,12 @@ jobs:
             fi
           else
             mkdir -p dist/release
-            if [ "$MODE" = "decades" ] || [ "$MODE" = "all" ]; then
-              for decade_start in 1980 1990 2000; do
+            if [ "$MODE" = "1980s" ] || [ "$MODE" = "1990s" ] || [ "$MODE" = "2000s" ] || [ "$MODE" = "all" ]; then
+              if [ "$MODE" = "1980s" ]; then decades="1980"
+              elif [ "$MODE" = "1990s" ]; then decades="1990"
+              elif [ "$MODE" = "2000s" ]; then decades="2000"
+              else decades="1980 1990 2000"; fi
+              for decade_start in $decades; do
                 decade_end=$((decade_start + 9))
                 for y in $(seq $decade_start $decade_end); do
                   for s in winter spring summer fall; do
