@@ -24,14 +24,25 @@ on:
         description: "Release tag name (e.g. v2026-fall). Defaults to seasonal-<run_number>."
         required: false
         type: string
-      season:
-        description: "Target anime season (winter, spring, summer, fall). Leave empty for current."
+      decade:
+        description: "Target decade start year (e.g. 1980, 1990, 2000) for decades mode. Leave empty for all."
         required: false
         type: string
       year:
         description: "Target year (e.g. 2026). Leave empty for current."
         required: false
         type: string
+      season:
+        description: "Target anime season."
+        required: false
+        default: "current"
+        type: choice
+        options:
+          - current
+          - winter
+          - spring
+          - summer
+          - fall
       tag:
         description: "Target genre/tag name (default: Isekai)."
         required: false
@@ -74,7 +85,7 @@ jobs:
               done
             else
               ARGS="--mal-xml --out-dir dist/release"
-              if [ -n "${{ inputs.season }}" ]; then
+              if [ -n "${{ inputs.season }}" ] && [ "${{ inputs.season }}" != "current" ]; then
                 ARGS="$ARGS --season ${{ inputs.season }}"
               fi
               if [ -n "${{ inputs.year }}" ]; then
@@ -87,7 +98,12 @@ jobs:
           else
             mkdir -p dist/release
             if [ "$MODE" = "decades" ] || [ "$MODE" = "all" ]; then
-              for decade_start in 1980 1990 2000; do
+              if [ "$MODE" = "decades" ] && [ -n "${{ inputs.decade }}" ]; then
+                decades="${{ inputs.decade }}"
+              else
+                decades="1980 1990 2000"
+              fi
+              for decade_start in $decades; do
                 decade_end=$((decade_start + 9))
                 for y in $(seq $decade_start $decade_end); do
                   for s in winter spring summer fall; do
