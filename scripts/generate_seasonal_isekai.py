@@ -894,8 +894,8 @@ def render_markdown(dataset: dict[str, Any]) -> str:
 
     lines.extend(
         [
-            "| Cover | Title | Format | Eps | Score | Studio | Source | Genres | Origin | Premiere / Broadcast | Sequel? | Related Sequels / OVAs | Links |",
-            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+            "| Cover | Title | Format | Eps | Score | Studio | Source | Genres | Origin | Premiere / Broadcast | Related Sequels / OVAs | Links |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
         ]
     )
 
@@ -912,8 +912,15 @@ def render_markdown(dataset: dict[str, Any]) -> str:
         schedule = e.get("premiered_on") or "TBA"
         if e.get("broadcast_day"):
             schedule = f"{schedule} ({e['broadcast_day']})"
-        sequel_badge = "Yes" if e.get("is_sequel") else "New"
-        rel_summary = _format_relations_summary(e.get("relations") or []).replace("|", "\\|")
+        rels = e.get("relations") or []
+        if rels:
+            rel_lines = [
+                f"{r.get('relation_type', 'RELATED')}: {(r.get('title') or '').replace('|', '\\|')}"
+                for r in rels
+            ]
+            rel_summary = "<br>".join(rel_lines)
+        else:
+            rel_summary = "New Anime"
 
         links = []
         if e.get("mal_url"):
@@ -923,7 +930,7 @@ def render_markdown(dataset: dict[str, Any]) -> str:
         links_str = " · ".join(links) if links else "—"
 
         lines.append(
-            f"| {cover} | {title} | {fmt} | {eps} | {score} | {studio} | {source} | {genres} | {origin} | {schedule} | {sequel_badge} | {rel_summary} | {links_str} |"
+            f"| {cover} | {title} | {fmt} | {eps} | {score} | {studio} | {source} | {genres} | {origin} | {schedule} | {rel_summary} | {links_str} |"
         )
 
     lines.append("")
