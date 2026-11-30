@@ -894,7 +894,7 @@ def render_markdown(dataset: dict[str, Any]) -> str:
 
     lines.extend(
         [
-            "| Cover | Title | Format | Eps | Score | Studio | Source | Genres | Origin | Premiere / Broadcast | Related Sequels / OVAs | Links |",
+            "| Cover | Title | Format | Eps | Score | Studio | Source | Genres | Origin | Premiere / Broadcast | Related | Links |",
             "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
         ]
     )
@@ -1117,6 +1117,76 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def expand_anilist_prequels(
+    entries: list[dict[str, Any]],
+    *,
+    request_fn: RequestFn = request_json,
+    limiter: RateLimiter | None = None,
+    max_depth: int = 8,
+) -> None:
+    """Walk AniList PREQUEL chains so multi-season shows include all earlier prequels."""
+    query = """
+    query ($id: Int) {
+      Media(id: $id, type: ANIME) {
+        relations {
+          edges {
+            relationType
+            node {
+              id
+              idMal
+              type
+              title { romaji english }
+            }
+          }
+        }
+      }
+    }
+    """
+    cache: dict[int, list[dict[str, Any]]] = {}
+
+    for entry in entries:
+        rels = entry.get("relations") or []
+        seen_ids = {r.get("anilist_id") for r in rels if r.get("anilist_id")}
+        queue = [r.get("anilist_id") for r in rels if r.get("relation_type") == "PREQUEL" and r.get("anilist_id")]
+        depth = 0
+
+        while queue and depth < max_depth:
+            next_queue: list[int] = []
+            for al_id in queue:
+                if al_id not in cache:
+                    try:
+                        resp = request_fn(
+                            ANILIST_URL,
+                            method="POST",
+                            payload={"query": query, "variables": {"id": al_id}},
+                            limiter=limiter,
+                        )
+                        edges = (((resp.get("data") or {}).get("Media") or {}).get("relations") or {}).get("edges") or []
+                        cache[al_id] = [
+                            {
+                                "relation_type": edge.get("relationType"),
+                                "mal_id": (edge.get("node") or {}).get("idMal"),
+                                "anilist_id": (edge.get("node") or {}).get("id"),
+                                "title": ((edge.get("node") or {}).get("title") or {}).get("english")
+                                or ((edge.get("node") or {}).get("title") or {}).get("romaji")
+                                or "",
+                            }
+                            for edge in edges
+                            if (edge.get("node") or {}).get("type") == "ANIME" and edge.get("relationType") == "PREQUEL"
+                        ]
+                    except Exception:
+                        cache[al_id] = []
+
+                for preq in cache[al_id]:
+                    pid = preq.get("anilist_id")
+                    if pid and pid not in seen_ids:
+                        seen_ids.add(pid)
+                        rels.append(preq)
+                        next_queue.append(pid)
+            queue = next_queue
+            depth += 1
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     tag_name, mal_genre_id, tag_slug = resolve_tag_filter(args.tag, args.mal_genre_id)
@@ -1187,6 +1257,8 @@ def main(argv: list[str] | None = None) -> int:
         allowed_formats=allowed_formats,
         jikan_relation_lookup=relation_fallback,
     )
+    if anilist_raw:
+        expand_anilist_prequels(entries, limiter=anilist_limiter)
     dataset = build_dataset(season, year, sources_used, entries, tag=tag_name, tag_slug=tag_slug)
 
     if args.dry_run:
