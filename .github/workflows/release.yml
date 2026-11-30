@@ -13,19 +13,19 @@ on:
       mode:
         description: "What to generate"
         required: false
-        default: "seasonal"
+        default: "season"
         type: choice
         options:
-          - decades
-          - yearly
-          - seasonal
+          - decade
+          - year
+          - season
           - all
       release_tag:
         description: "Release tag name (e.g. v2026-fall). Defaults to seasonal-<run_number>."
         required: false
         type: string
       decade:
-        description: "Target decade start year (e.g. 1980, 1990, 2000) for decades mode. Leave empty for all."
+        description: "Target decade start year (must be divisible by 10, e.g. 2020). Empty = current decade."
         required: false
         type: string
       year:
@@ -72,18 +72,19 @@ jobs:
           MAL_CLIENT_ID: ${{ secrets.MAL_CLIENT_ID }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
-          MODE="${{ inputs.mode || 'seasonal' }}"
+          MODE="${{ inputs.mode || 'season' }}"
           TAG_ARG=""
           if [ -n "${{ inputs.tag }}" ]; then
             TAG_ARG="--tag ${{ inputs.tag }}"
           fi
 
-          if [ "$MODE" = "seasonal" ]; then
+          if [ "$MODE" = "season" ]; then
             if [ "${{ github.event.schedule }}" = "0 0 30 3,6,9,12 *" ] && [ "$(date +%-m)" -eq 12 ]; then
               year=$(date +%Y)
               for s in winter spring summer fall; do
                 python3 scripts/generate_seasonal_isekai.py --mal-xml --season "$s" --year "$year" --out-dir "dist/release" $TAG_ARG
               done
+              python3 scripts/generate_seasonal_isekai.py --mal-xml --compile-year --year "$year" --out-dir "dist/release" $TAG_ARG
             else
               ARGS="--mal-xml --out-dir dist/release"
               if [ -n "${{ inputs.season }}" ] && [ "${{ inputs.season }}" != "current" ]; then
@@ -98,27 +99,40 @@ jobs:
             fi
           else
             mkdir -p dist/release
-            if [ "$MODE" = "decades" ] || [ "$MODE" = "all" ]; then
-              if [ "$MODE" = "decades" ] && [ -n "${{ inputs.decade }}" ]; then
-                decades="${{ inputs.decade }}"
+            current_year=$(date +%Y)
+            if [ "$MODE" = "decade" ] || [ "$MODE" = "all" ]; then
+              if [ "$MODE" = "decade" ]; then
+                target_decade="${{ inputs.decade }}"
+                if [ -z "$target_decade" ]; then
+                  target_decade=$(( (current_year / 10) * 10 ))
+                fi
+                if ! [[ "$target_decade" =~ ^[0-9]+$ ]] || [ $((target_decade % 10)) -ne 0 ]; then
+                  echo "Error: decade '$target_decade' must be a number divisible by 10 (e.g. 2020)." >&2
+                  exit 1
+                fi
+                decades="$target_decade"
               else
                 decades="1980 1990 2000"
               fi
               for decade_start in $decades; do
                 decade_end=$((decade_start + 9))
-                for y in $(seq $decade_start $decade_end); do
-                  for s in winter spring summer fall; do
-                    python3 scripts/generate_seasonal_isekai.py --mal-xml --season "$s" --year "$y" --out-dir "dist/release" $TAG_ARG
-                  done
+                if [ "$decade_end" -gt "$current_year" ]; then
+                  decade_end="$current_year"
+                fi
+                for y in $(seq "$decade_start" "$decade_end"); do
+                  python3 scripts/generate_seasonal_isekai.py --mal-xml --compile-year --year "$y" --out-dir "dist/release" $TAG_ARG
                 done
               done
             fi
-            if [ "$MODE" = "yearly" ] || [ "$MODE" = "all" ]; then
-              current_year=$(date +%Y)
-              if [ "$MODE" = "yearly" ]; then
+            if [ "$MODE" = "year" ] || [ "$MODE" = "all" ]; then
+              if [ "$MODE" = "year" ]; then
                 target_year="${{ inputs.year }}"
                 if [ -z "$target_year" ]; then
                   target_year="$current_year"
+                fi
+                if ! [[ "$target_year" =~ ^[0-9]{4}$ ]]; then
+                  echo "Error: year '$target_year' must be a 4-digit year (e.g. 2025)." >&2
+                  exit 1
                 fi
                 years="$target_year"
               else
@@ -128,6 +142,7 @@ jobs:
                 for s in winter spring summer fall; do
                   python3 scripts/generate_seasonal_isekai.py --mal-xml --season "$s" --year "$y" --out-dir "dist/release" $TAG_ARG
                 done
+                python3 scripts/generate_seasonal_isekai.py --mal-xml --compile-year --year "$y" --out-dir "dist/release" $TAG_ARG
               done
             fi
           fi
@@ -196,6 +211,9 @@ jobs:
           from pathlib import Path
 
           md_files = sorted(glob.glob("dist/release/*.md"))
+          seasonal_md = [f for f in md_files if any(f"-{s}-" in f for s in ("winter", "spring", "summer", "fall"))]
+          if "${{ inputs.mode }}" == "year" and seasonal_md:
+              md_files = seasonal_md
           colors = {"PREQUEL": "blue", "SEQUEL": "purple", "SPIN_OFF": "orange", "SIDE_STORY": "yellow", "PARENT": "teal", "ALTERNATIVE": "lightgrey"}
 
           def format_md(text: str) -> str:

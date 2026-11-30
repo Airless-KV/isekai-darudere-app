@@ -845,7 +845,7 @@ def build_dataset(
     generated_at: str | None = None,
 ) -> dict[str, Any]:
     """Wrap merged seasonal entries into the release JSON envelope."""
-    slug = f"{season.lower()}-{year}"
+    slug = str(year) if season.upper() == "ALL" else f"{season.lower()}-{year}"
     resolved_slug = tag_slug or (_NON_ALNUM_RE.sub("-", tag.lower()).strip("-") or "isekai")
     timestamp = generated_at or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     return {
@@ -1111,6 +1111,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Also emit mal-import-<season>.xml (overwrites existing MAL entries on import).",
     )
     parser.add_argument(
+        "--compile-year",
+        action="store_true",
+        help="Fetch all 4 seasons of --year and compile into a single <tag>-<year> dataset.",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Fetch and print summary without writing output files.",
@@ -1271,7 +1276,7 @@ def main(argv: list[str] | None = None) -> int:
         year=args.year,
         next_season=args.next_season,
     )
-    slug = f"{season.lower()}-{year}"
+    slug = str(year) if season.upper() == "ALL" else f"{season.lower()}-{year}"
     allowed_formats = {fmt.strip().upper() for fmt in args.formats.split(",") if fmt.strip()}
 
     # Pace Jikan at ~1 req/s (well below 3 req/s & 60 req/min) to avoid 429s
