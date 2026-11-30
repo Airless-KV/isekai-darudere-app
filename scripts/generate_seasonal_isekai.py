@@ -1187,6 +1187,35 @@ def expand_anilist_prequels(
             depth += 1
 
 
+def is_isekai_via_gemini(
+    entry: dict[str, Any],
+    api_key: str,
+    *,
+    request_fn: RequestFn = request_json,
+    limiter: RateLimiter | None = None,
+) -> bool:
+    """Ask Gemini Flash if a single-source leftover entry is actually an isekai."""
+    title = entry.get("title_english") or entry.get("title") or "Unknown"
+    synopsis = (entry.get("synopsis") or "")[:600]
+    prompt = (
+        f"Title: {title}\n"
+        f"Synopsis: {synopsis}\n\n"
+        "Is this anime an isekai (a protagonist transported, summoned, or reincarnated into another world)? "
+        "Reply ONLY with YES or NO."
+    )
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={urllib.parse.quote(api_key)}"
+    payload = {"contents": [{"parts": [{"text": prompt}]}]}
+    try:
+        resp = request_fn(url, method="POST", payload=payload, limiter=limiter)
+        text = (
+            ((((resp.get("candidates") or [{}])[0]).get("content") or {}).get("parts") or [{}])[0]
+        ).get("text", "")
+        return text.strip().upper().startswith("YES")
+    except Exception as exc:
+        print(f"Warning: Gemini check failed for '{title}': {exc}", file=sys.stderr)
+        return True
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     tag_name, mal_genre_id, tag_slug = resolve_tag_filter(args.tag, args.mal_genre_id)
@@ -1259,6 +1288,18 @@ def main(argv: list[str] | None = None) -> int:
     )
     if anilist_raw:
         expand_anilist_prequels(entries, limiter=anilist_limiter)
+
+    gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if gemini_key and len(sources_used) >= 2 and tag_name.strip().lower() == "isekai":
+        gemini_limiter = RateLimiter(4.2)
+        verified: list[dict[str, Any]] = []
+        for e in entries:
+            if len(e.get("discovered_via") or []) >= 2:
+                verified.append(e)
+            elif is_isekai_via_gemini(e, gemini_key, limiter=gemini_limiter):
+                verified.append(e)
+        entries = verified
+
     dataset = build_dataset(season, year, sources_used, entries, tag=tag_name, tag_slug=tag_slug)
 
     if args.dry_run:

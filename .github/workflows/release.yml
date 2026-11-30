@@ -70,6 +70,7 @@ jobs:
       - name: Generate seasonal lists (.json, .csv, .md, .xml)
         env:
           MAL_CLIENT_ID: ${{ secrets.MAL_CLIENT_ID }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           MODE="${{ inputs.mode || 'seasonal' }}"
           TAG_ARG=""
