@@ -912,7 +912,7 @@ def render_markdown(dataset: dict[str, Any]) -> str:
         schedule = e.get("premiered_on") or "TBA"
         if e.get("broadcast_day"):
             schedule = f"{schedule} ({e['broadcast_day']})"
-        rels = [r for r in (e.get("relations") or []) if r.get("relation_type") != "SEQUEL"]
+        rels = [r for r in (e.get("relations") or []) if r.get("relation_type") in ("PREQUEL", "PARENT")]
         if rels:
             rel_lines = []
             for r in rels:
