@@ -1097,7 +1097,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--include-adult",
         action="store_true",
-        help="Include 18+/adult-rated entries (excluded by default).",
+        default=True,
+        help="Include 18+/adult-rated entries (included by default).",
     )
     parser.add_argument(
         "--out-dir",
