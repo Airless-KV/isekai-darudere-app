@@ -195,14 +195,14 @@ jobs:
                   if len(parts) >= 12:
                       rel_col = parts[10]
                       if rel_col == "New Anime":
-                          parts[10] = "![New Anime](https://img.shields.io/badge/New%20Anime-brightgreen)"
+                          parts[10] = "![New Anime](https://img.shields.io/badge/New%20Anime-brightgreen?style=for-the-badge)"
                       else:
                           counts = Counter(item.split(":", 1)[0].strip() for item in rel_col.split("<br>") if ":" in item)
                           badges = []
                           for rtype, cnt in counts.items():
                               c = colors.get(rtype, "informational")
                               label = urllib.parse.quote(rtype.replace("_", " "))
-                              badges.append(f"![{rtype}-{cnt}](https://img.shields.io/badge/{label}-{cnt}-{c})")
+                              badges.append(f"![{rtype}-{cnt}](https://img.shields.io/badge/{label}-{cnt}-{c}?style=for-the-badge)")
                           parts[10] = " ".join(badges) if badges else rel_col
                       line = " | ".join(parts)
               out.append(line)
