@@ -72,15 +72,17 @@ jobs:
             if [ "${{ github.event.schedule }}" = "0 0 30 3,6,9,12 *" ] && [ "$(date +%-m)" -eq 12 ]; then
               year=$(date +%Y)
               for s in winter spring summer fall; do
-                python3 scripts/generate_seasonal_isekai.py --mal-xml --include-continuing --season "$s" --year "$year" --out-dir "dist/release" $TAG_ARG
+                python3 scripts/generate_seasonal_isekai.py --mal-xml --season "$s" --year "$year" --out-dir "dist/release" $TAG_ARG
               done
             else
-              ARGS="--mal-xml --include-continuing --out-dir dist/release"
+              ARGS="--mal-xml --out-dir dist/release"
               if [ -n "${{ inputs.season }}" ]; then
                 ARGS="$ARGS --season ${{ inputs.season }}"
               fi
               if [ -n "${{ inputs.year }}" ]; then
                 ARGS="$ARGS --year ${{ inputs.year }}"
+              else
+                ARGS="$ARGS --include-continuing"
               fi
               python3 scripts/generate_seasonal_isekai.py $ARGS $TAG_ARG
             fi
@@ -95,7 +97,7 @@ jobs:
                 decade_end=$((decade_start + 9))
                 for y in $(seq $decade_start $decade_end); do
                   for s in winter spring summer fall; do
-                    python3 scripts/generate_seasonal_isekai.py --mal-xml --include-continuing --season "$s" --year "$y" --out-dir "dist/release" $TAG_ARG
+                    python3 scripts/generate_seasonal_isekai.py --mal-xml --season "$s" --year "$y" --out-dir "dist/release" $TAG_ARG
                   done
                 done
               done
@@ -104,7 +106,7 @@ jobs:
               current_year=$(date +%Y)
               for y in $(seq 2010 "$current_year"); do
                 for s in winter spring summer fall; do
-                  python3 scripts/generate_seasonal_isekai.py --mal-xml --include-continuing --season "$s" --year "$y" --out-dir "dist/release" $TAG_ARG
+                  python3 scripts/generate_seasonal_isekai.py --mal-xml --season "$s" --year "$y" --out-dir "dist/release" $TAG_ARG
                 done
               done
             fi
