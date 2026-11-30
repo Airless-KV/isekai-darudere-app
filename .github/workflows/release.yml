@@ -162,11 +162,18 @@ jobs:
         run: |
           gh release delete "${{ steps.tag.outputs.delete_start }}" --yes --cleanup-tag || true
 
+      - name: Prepare release notes body
+        id: notes
+        run: |
+          md_file=$(ls dist/release/*.md 2>/dev/null | head -n 1 || true)
+          echo "body_path=${md_file}" >> "$GITHUB_OUTPUT"
+
       - name: Publish to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.tag.outputs.name }}
           name: ${{ steps.tag.outputs.name }}
+          body_path: ${{ steps.notes.outputs.body_path }}
           generate_release_notes: true
           files: |
             dist/release/*.json
