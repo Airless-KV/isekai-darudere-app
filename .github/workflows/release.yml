@@ -193,6 +193,14 @@ jobs:
               if line.startswith("| ") and not line.startswith("| Cover |") and not line.startswith("| --- |"):
                   parts = line.split(" | ")
                   if len(parts) >= 12:
+                      score_col = parts[4].strip()
+                      if score_col and score_col != "—":
+                          try:
+                              val = float(score_col)
+                              sc = "brightgreen" if val >= 7.5 else ("yellow" if val >= 6.0 else "red")
+                          except ValueError:
+                              sc = "lightgrey"
+                          parts[4] = f"![{score_col}](https://img.shields.io/badge/{urllib.parse.quote(score_col)}-{sc}?style=for-the-badge)"
                       rel_col = parts[10]
                       if rel_col == "New Anime":
                           parts[10] = "![New Anime](https://img.shields.io/badge/New%20Anime-brightgreen?style=for-the-badge)"
