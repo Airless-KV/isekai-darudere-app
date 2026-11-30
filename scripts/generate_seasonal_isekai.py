@@ -12,6 +12,7 @@ import csv
 import datetime as dt
 import html
 import json
+import os
 import re
 import socket
 import sys
@@ -24,6 +25,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 JIKAN_BASE_URL = "https://api.jikan.moe/v4"
+MAL_V2_BASE_URL = "https://api.myanimelist.net/v2"
 
 # Force IPv4 resolution so IPv4-only runners (e.g. GitHub Actions) don't fail on IPv6-first DNS
 _orig_getaddrinfo = socket.getaddrinfo
@@ -333,6 +335,91 @@ def _normalize_jikan_relation_type(raw_relation: str | None) -> str:
     return upper if upper in ANIME_RELATION_TYPES else "OTHER"
 
 
+def normalize_mal_v2_entry(node: dict[str, Any]) -> dict[str, Any]:
+    """Normalize an official MAL API v2 anime node into the canonical entry dict."""
+    mal_id = node.get("id")
+    alt = node.get("alternative_titles") or {}
+    pic = node.get("main_picture") or {}
+    studios = [s.get("name", "") for s in (node.get("studios") or []) if s.get("name")]
+
+    return {
+        "id": f"mal-{mal_id}",
+        "mal_id": mal_id,
+        "anilist_id": None,
+        "title": node.get("title") or alt.get("en") or "",
+        "title_english": alt.get("en") or "",
+        "title_native": alt.get("ja") or "",
+        "format": _normalize_format(node.get("media_type")),
+        "status": (node.get("status") or "").upper(),
+        "episodes": node.get("num_episodes") or None,
+        "score": node.get("mean"),
+        "studio": ", ".join(studios),
+        "premiered_on": node.get("start_date") or None,
+        "broadcast_day": "",
+        "next_airing_at": None,
+        "next_episode": None,
+        "synopsis": _clean_text(node.get("synopsis")),
+        "cover_url": pic.get("large") or pic.get("medium") or "",
+        "mal_url": f"https://myanimelist.net/anime/{mal_id}" if mal_id else "",
+        "anilist_url": "",
+        "relations": [],
+        "discovered_via": ["mal"],
+    }
+
+
+def fetch_mal_v2_season(
+    year: int,
+    season: str,
+    *,
+    client_id: str,
+    tag_name: str = DEFAULT_TAG,
+    mal_genre_id: int | None = DEFAULT_MAL_GENRE_ID,
+    include_adult: bool = False,
+    request_fn: RequestFn = request_json,
+    limiter: RateLimiter | None = None,
+) -> list[dict[str, Any]]:
+    """Fetch seasonal anime from official MAL API v2 and filter to matching tag/genre."""
+    entries: list[dict[str, Any]] = []
+    seen_ids: set[int] = set()
+    fields = "id,title,alternative_titles,media_type,status,num_episodes,start_date,mean,studios,genres,synopsis,main_picture,nsfw"
+    offset = 0
+    limit = 100
+
+    while True:
+        params = urllib.parse.urlencode({"limit": limit, "offset": offset, "fields": fields})
+        url = f"{MAL_V2_BASE_URL}/anime/season/{year}/{season.lower()}?{params}"
+        if limiter is not None:
+            limiter.wait()
+        payload = request_fn(url, headers={"X-MAL-CLIENT-ID": client_id})
+        items = payload.get("data") or []
+        if not items:
+            break
+
+        for wrapper in items:
+            node = wrapper.get("node") or {}
+            mal_id = node.get("id")
+            if not mal_id or mal_id in seen_ids:
+                continue
+            if not include_adult and node.get("nsfw") in ("black", "gray"):
+                continue
+            genres = node.get("genres") or []
+            matched = any(
+                (mal_genre_id is not None and g.get("id") == mal_genre_id)
+                or (g.get("name") or "").strip().lower() == tag_name.strip().lower()
+                for g in genres
+            )
+            if not matched:
+                continue
+            seen_ids.add(mal_id)
+            entries.append(normalize_mal_v2_entry(node))
+
+        if not (payload.get("paging") or {}).get("next"):
+            break
+        offset += limit
+
+    return entries
+
+
 def fetch_jikan_season(
     year: int,
     season: str,
@@ -344,7 +431,19 @@ def fetch_jikan_season(
     request_fn: RequestFn = request_json,
     limiter: RateLimiter | None = None,
 ) -> list[dict[str, Any]]:
-    """Fetch seasonal anime from Jikan v4 and filter locally to matching tag/genre entries."""
+    """Fetch seasonal anime from official MAL API v2 (if MAL_CLIENT_ID is set) or Jikan v4."""
+    mal_client_id = os.environ.get("MAL_CLIENT_ID", "").strip()
+    if mal_client_id:
+        return fetch_mal_v2_season(
+            year,
+            season,
+            client_id=mal_client_id,
+            tag_name=tag_name,
+            mal_genre_id=mal_genre_id,
+            include_adult=include_adult,
+            request_fn=request_fn,
+            limiter=limiter,
+        )
     seen_ids: set[int] = set()
     entries: list[dict[str, Any]] = []
     page = 1

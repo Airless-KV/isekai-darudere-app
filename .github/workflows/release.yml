@@ -59,6 +59,8 @@ jobs:
         run: python3 -m unittest scripts/test_generate_seasonal_isekai.py
 
       - name: Generate seasonal lists (.json, .csv, .md, .xml)
+        env:
+          MAL_CLIENT_ID: ${{ secrets.MAL_CLIENT_ID }}
         run: |
           MODE="${{ inputs.mode || 'seasonal' }}"
           TAG_ARG=""
