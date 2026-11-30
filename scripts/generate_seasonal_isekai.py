@@ -1203,17 +1203,18 @@ def is_isekai_via_gemini(
         "Is this anime an isekai (a protagonist transported, summoned, or reincarnated into another world)? "
         "Reply ONLY with YES or NO."
     )
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key={urllib.parse.quote(api_key)}"
     payload = {"contents": [{"parts": [{"text": prompt}]}]}
-    try:
-        resp = request_fn(url, method="POST", payload=payload, limiter=limiter)
-        text = (
-            ((((resp.get("candidates") or [{}])[0]).get("content") or {}).get("parts") or [{}])[0]
-        ).get("text", "")
-        return text.strip().upper().startswith("YES")
-    except Exception as exc:
-        print(f"Warning: Gemini check failed for '{title}': {exc}", file=sys.stderr)
-        return True
+    for model in ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite"):
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={urllib.parse.quote(api_key)}"
+        try:
+            resp = request_fn(url, method="POST", payload=payload, limiter=limiter)
+            text = (
+                ((((resp.get("candidates") or [{}])[0]).get("content") or {}).get("parts") or [{}])[0]
+            ).get("text", "")
+            return text.strip().upper().startswith("YES")
+        except Exception as exc:
+            print(f"Warning: Gemini ({model}) check failed for '{title}': {exc}", file=sys.stderr)
+    return True
 
 
 def main(argv: list[str] | None = None) -> int:
