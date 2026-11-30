@@ -212,6 +212,7 @@ def request_json(
     *,
     method: str = "GET",
     payload: dict[str, Any] | None = None,
+    headers: dict[str, str] | None = None,
     limiter: RateLimiter | None = None,
     sleep_fn: Callable[[float], None] = time.sleep,
     max_retries: int = 3,
@@ -219,18 +220,20 @@ def request_json(
 ) -> dict[str, Any]:
     """Perform an HTTP JSON request with polite pacing and exponential backoff on 429/5xx."""
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
-    headers = {
+    req_headers = {
         "User-Agent": USER_AGENT,
         "Accept": "application/json",
     }
+    if headers:
+        req_headers.update(headers)
     if payload is not None:
-        headers["Content-Type"] = "application/json"
+        req_headers["Content-Type"] = "application/json"
 
     for attempt in range(max_retries + 1):
         if limiter is not None:
             limiter.wait()
 
-        req = urllib.request.Request(url, data=data, headers=headers, method=method)
+        req = urllib.request.Request(url, data=data, headers=req_headers, method=method)
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return json.loads(resp.read().decode("utf-8"))
