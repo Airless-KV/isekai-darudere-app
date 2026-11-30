@@ -1203,7 +1203,7 @@ def is_isekai_via_gemini(
         "Is this anime an isekai (a protagonist transported, summoned, or reincarnated into another world)? "
         "Reply ONLY with YES or NO."
     )
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={urllib.parse.quote(api_key)}"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key={urllib.parse.quote(api_key)}"
     payload = {"contents": [{"parts": [{"text": prompt}]}]}
     try:
         resp = request_fn(url, method="POST", payload=payload, limiter=limiter)
