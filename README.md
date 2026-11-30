@@ -184,6 +184,16 @@ While the Android refactor is in progress, the Gradle project builds as the upst
 
 ---
 
+## Automated Releases & In-App Sync
+
+- **GitHub Actions (`.github/workflows/release.yml`)**:
+  - **Seasonal Schedule**: Runs at the start (`Jan 1, Apr 1, Jul 1, Oct 1`) and end (`Mar 30, Jun 30, Sep 30, Dec 30`) of each anime season. End-of-season runs delete the `-start` release and publish the final seasonal release (on Dec 30, all 4 seasons of the year are bundled into a single `<year>` release).
+  - **Manual Backfill (`workflow_dispatch`)**: Supports `seasonal`, `decades` (1980s–2000s), `yearly` (2010–present), and `all` modes.
+  - **Outputs**: Publishes `.json`, `.csv`, `.md`, and `.xml` (including `score`, `studio`, and continuing multi-season shows via `--include-continuing`) alongside the debug `.apk`.
+- **In-App Release Sync (`SeasonalReleaseClient.java`)**: Fetches `.json`, `.csv`, `.md`, and `.xml` assets directly from GitHub Releases so any APK version can pull the latest lists without visiting the releases page.
+
+---
+
 ## Upstream Attribution
 
 Forked from [**GeorgieBognalbal/Kaleo**](https://github.com/GeorgieBognalbal/Kaleo), originally built as an offline-first campus announcement & AI assistant app. **isekai-darudere** pairs a standalone seasonal isekai CLI generator with an optional Android companion adapted from Kaleo's Room/FTS, WorkManager, calendar, and notification pipeline.

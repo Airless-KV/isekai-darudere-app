@@ -12,7 +12,9 @@ import csv
 import datetime as dt
 import html
 import json
+import os
 import re
+import socket
 import sys
 import time
 import urllib.error
@@ -23,6 +25,17 @@ from pathlib import Path
 from typing import Any, Callable
 
 JIKAN_BASE_URL = "https://api.jikan.moe/v4"
+MAL_V2_BASE_URL = "https://api.myanimelist.net/v2"
+
+# Force IPv4 resolution so IPv4-only runners (e.g. GitHub Actions) don't fail on IPv6-first DNS
+_orig_getaddrinfo = socket.getaddrinfo
+
+
+def _ipv4_getaddrinfo(host: Any, port: Any, family: int = 0, type: int = 0, proto: int = 0, flags: int = 0) -> Any:
+    return _orig_getaddrinfo(host, port, socket.AF_INET, type, proto, flags)
+
+
+socket.getaddrinfo = _ipv4_getaddrinfo
 ANILIST_URL = "https://graphql.anilist.co"
 USER_AGENT = "isekai-darudere/0.1 (+https://github.com/Airless-KV/isekai-darudere)"
 
@@ -105,6 +118,20 @@ query ($page: Int, $perPage: Int, $season: MediaSeason, $seasonYear: Int,
       coverImage {
         extraLarge
         large
+        medium
+      }
+      source
+      genres
+      countryOfOrigin
+      averageScore
+      tags {
+        name
+        rank
+      }
+      studios(isMain: true) {
+        nodes {
+          name
+        }
       }
       siteUrl
       isAdult
@@ -193,25 +220,28 @@ def request_json(
     *,
     method: str = "GET",
     payload: dict[str, Any] | None = None,
+    headers: dict[str, str] | None = None,
     limiter: RateLimiter | None = None,
     sleep_fn: Callable[[float], None] = time.sleep,
     max_retries: int = 3,
-    timeout: int = 12,
+    timeout: int = 30,
 ) -> dict[str, Any]:
     """Perform an HTTP JSON request with polite pacing and exponential backoff on 429/5xx."""
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
-    headers = {
+    req_headers = {
         "User-Agent": USER_AGENT,
         "Accept": "application/json",
     }
+    if headers:
+        req_headers.update(headers)
     if payload is not None:
-        headers["Content-Type"] = "application/json"
+        req_headers["Content-Type"] = "application/json"
 
     for attempt in range(max_retries + 1):
         if limiter is not None:
             limiter.wait()
 
-        req = urllib.request.Request(url, data=data, headers=headers, method=method)
+        req = urllib.request.Request(url, data=data, headers=req_headers, method=method)
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return json.loads(resp.read().decode("utf-8"))
@@ -316,6 +346,95 @@ def _normalize_jikan_relation_type(raw_relation: str | None) -> str:
     return upper if upper in ANIME_RELATION_TYPES else "OTHER"
 
 
+def normalize_mal_v2_entry(node: dict[str, Any]) -> dict[str, Any]:
+    """Normalize an official MAL API v2 anime node into the canonical entry dict."""
+    mal_id = node.get("id")
+    alt = node.get("alternative_titles") or {}
+    pic = node.get("main_picture") or {}
+    studios = [s.get("name", "") for s in (node.get("studios") or []) if s.get("name")]
+    genres = [g.get("name", "") for g in (node.get("genres") or []) if g.get("name")]
+
+    return {
+        "id": f"mal-{mal_id}",
+        "mal_id": mal_id,
+        "anilist_id": None,
+        "title": node.get("title") or alt.get("en") or "",
+        "title_english": alt.get("en") or "",
+        "title_native": alt.get("ja") or "",
+        "format": _normalize_format(node.get("media_type")),
+        "status": (node.get("status") or "").upper(),
+        "episodes": node.get("num_episodes") or None,
+        "score": node.get("mean"),
+        "studio": ", ".join(studios),
+        "source": (node.get("source") or "").replace("_", " ").title(),
+        "genres": ", ".join(genres),
+        "origin": "",
+        "premiered_on": node.get("start_date") or None,
+        "broadcast_day": "",
+        "next_airing_at": None,
+        "next_episode": None,
+        "synopsis": _clean_text(node.get("synopsis")),
+        "cover_url": pic.get("large") or pic.get("medium") or "",
+        "mal_url": f"https://myanimelist.net/anime/{mal_id}" if mal_id else "",
+        "anilist_url": "",
+        "relations": [],
+        "discovered_via": ["mal"],
+    }
+
+
+def fetch_mal_v2_season(
+    year: int,
+    season: str,
+    *,
+    client_id: str,
+    tag_name: str = DEFAULT_TAG,
+    mal_genre_id: int | None = DEFAULT_MAL_GENRE_ID,
+    include_adult: bool = False,
+    request_fn: RequestFn = request_json,
+    limiter: RateLimiter | None = None,
+) -> list[dict[str, Any]]:
+    """Fetch seasonal anime from official MAL API v2 and filter to matching tag/genre."""
+    entries: list[dict[str, Any]] = []
+    seen_ids: set[int] = set()
+    fields = "id,title,alternative_titles,media_type,status,num_episodes,start_date,mean,studios,genres,source,synopsis,main_picture,nsfw"
+    offset = 0
+    limit = 100
+
+    while True:
+        params = urllib.parse.urlencode({"limit": limit, "offset": offset, "fields": fields})
+        url = f"{MAL_V2_BASE_URL}/anime/season/{year}/{season.lower()}?{params}"
+        if limiter is not None:
+            limiter.wait()
+        payload = request_fn(url, headers={"X-MAL-CLIENT-ID": client_id})
+        items = payload.get("data") or []
+        if not items:
+            break
+
+        for wrapper in items:
+            node = wrapper.get("node") or {}
+            mal_id = node.get("id")
+            if not mal_id or mal_id in seen_ids:
+                continue
+            if not include_adult and node.get("nsfw") in ("black", "gray"):
+                continue
+            genres = node.get("genres") or []
+            matched = any(
+                (mal_genre_id is not None and g.get("id") == mal_genre_id)
+                or (g.get("name") or "").strip().lower() == tag_name.strip().lower()
+                for g in genres
+            )
+            if not matched:
+                continue
+            seen_ids.add(mal_id)
+            entries.append(normalize_mal_v2_entry(node))
+
+        if not (payload.get("paging") or {}).get("next"):
+            break
+        offset += limit
+
+    return entries
+
+
 def fetch_jikan_season(
     year: int,
     season: str,
@@ -327,7 +446,19 @@ def fetch_jikan_season(
     request_fn: RequestFn = request_json,
     limiter: RateLimiter | None = None,
 ) -> list[dict[str, Any]]:
-    """Fetch seasonal anime from Jikan v4 and filter locally to matching tag/genre entries."""
+    """Fetch seasonal anime from official MAL API v2 (if MAL_CLIENT_ID is set) or Jikan v4."""
+    mal_client_id = os.environ.get("MAL_CLIENT_ID", "").strip()
+    if mal_client_id:
+        return fetch_mal_v2_season(
+            year,
+            season,
+            client_id=mal_client_id,
+            tag_name=tag_name,
+            mal_genre_id=mal_genre_id,
+            include_adult=include_adult,
+            request_fn=request_fn,
+            limiter=limiter,
+        )
     seen_ids: set[int] = set()
     entries: list[dict[str, Any]] = []
     page = 1
@@ -369,6 +500,8 @@ def fetch_jikan_relations(
     limiter: RateLimiter | None = None,
 ) -> list[dict[str, Any]]:
     """Fetch anime-only franchise relations for a single MAL ID from Jikan v4."""
+    if os.environ.get("MAL_CLIENT_ID", "").strip():
+        return []
     url = f"{JIKAN_BASE_URL}/anime/{mal_id}/relations"
     body = request_fn(url, limiter=limiter)
     relations: list[dict[str, Any]] = []
@@ -441,14 +574,14 @@ def fetch_anilist_season(
     limiter: RateLimiter | None = None,
 ) -> list[dict[str, Any]]:
     """Fetch seasonal anime matching tag_name (with relations & airing times) from AniList."""
-    is_adult_filter = None if include_adult else False
+    adult_var = {} if include_adult else {"isAdult": False}
     filter_vars = _anilist_filter_variables(tag_name)
     media = _run_anilist_paged_query(
         {
             "season": season.upper(),
             "seasonYear": year,
             **filter_vars,
-            "isAdult": is_adult_filter,
+            **adult_var,
         },
         request_fn=request_fn,
         limiter=limiter,
@@ -459,7 +592,7 @@ def fetch_anilist_season(
             {
                 "status": "RELEASING",
                 **filter_vars,
-                "isAdult": is_adult_filter,
+                **adult_var,
             },
             request_fn=request_fn,
             limiter=limiter,
@@ -469,6 +602,20 @@ def fetch_anilist_season(
             if item.get("id") not in seen_ids:
                 seen_ids.add(item.get("id"))
                 media.append(item)
+
+    if tag_name.strip().lower() not in ANILIST_OFFICIAL_GENRES:
+        target = tag_name.strip().lower()
+        filtered: list[dict[str, Any]] = []
+        for item in media:
+            item_tags = item.get("tags")
+            if item_tags is None:
+                filtered.append(item)
+            elif any(
+                (t.get("name") or "").strip().lower() == target and (t.get("rank") or 0) >= 20
+                for t in item_tags
+            ):
+                filtered.append(item)
+        return filtered
 
     return media
 
@@ -484,6 +631,7 @@ def normalize_jikan_entry(
     jpg = images.get("jpg") or {}
     cover_url = jpg.get("large_image_url") or jpg.get("image_url") or ""
     broadcast = raw.get("broadcast") or {}
+    studios = [s.get("name", "") for s in (raw.get("studios") or []) if s.get("name")]
 
     return {
         "id": f"mal-{mal_id}",
@@ -495,6 +643,8 @@ def normalize_jikan_entry(
         "format": _normalize_format(raw.get("type")),
         "status": (raw.get("status") or "").upper(),
         "episodes": raw.get("episodes"),
+        "score": raw.get("score"),
+        "studio": ", ".join(studios),
         "premiered_on": aired_from,
         "broadcast_day": broadcast.get("day") or "",
         "next_airing_at": None,
@@ -546,6 +696,14 @@ def normalize_anilist_entry(raw: dict[str, Any]) -> dict[str, Any]:
             int(next_ep["airingAt"]), tz=dt.timezone.utc
         ).strftime("%Y-%m-%dT%H:%M:%SZ")
 
+    anilist_studios = [
+        s.get("name", "")
+        for s in ((raw.get("studios") or {}).get("nodes") or [])
+        if s.get("name")
+    ]
+    avg_score = raw.get("averageScore")
+    al_score = round(avg_score / 10.0, 2) if isinstance(avg_score, (int, float)) else None
+
     return {
         "id": f"mal-{mal_id}" if mal_id else f"al-{anilist_id}",
         "mal_id": mal_id,
@@ -556,6 +714,11 @@ def normalize_anilist_entry(raw: dict[str, Any]) -> dict[str, Any]:
         "format": _normalize_format(raw.get("format")),
         "status": (raw.get("status") or "").upper(),
         "episodes": raw.get("episodes"),
+        "score": al_score,
+        "studio": ", ".join(anilist_studios),
+        "source": (raw.get("source") or "").replace("_", " ").title(),
+        "genres": ", ".join(raw.get("genres") or []),
+        "origin": raw.get("countryOfOrigin") or "",
         "premiered_on": _format_ymd(start.get("year"), start.get("month"), start.get("day")),
         "broadcast_day": "",
         "next_airing_at": airing_at_iso,
@@ -589,6 +752,11 @@ def _merge_entry(jikan_entry: dict[str, Any] | None, anilist_entry: dict[str, An
             ),
             "status": jikan_entry.get("status") or anilist_entry.get("status") or "",
             "episodes": jikan_entry.get("episodes") or anilist_entry.get("episodes"),
+            "score": jikan_entry.get("score") if jikan_entry.get("score") is not None else anilist_entry.get("score"),
+            "studio": jikan_entry.get("studio") or anilist_entry.get("studio") or "",
+            "source": jikan_entry.get("source") or anilist_entry.get("source") or "",
+            "genres": jikan_entry.get("genres") or anilist_entry.get("genres") or "",
+            "origin": anilist_entry.get("origin") or jikan_entry.get("origin") or "",
             "premiered_on": jikan_entry.get("premiered_on") or anilist_entry.get("premiered_on"),
             "broadcast_day": jikan_entry.get("broadcast_day") or "",
             "next_airing_at": anilist_entry.get("next_airing_at"),
@@ -726,8 +894,8 @@ def render_markdown(dataset: dict[str, Any]) -> str:
 
     lines.extend(
         [
-            "| Title | Format | Eps | Premiere / Broadcast | Sequel? | Related Sequels / OVAs | Links |",
-            "| --- | --- | --- | --- | --- | --- | --- |",
+            "| Cover | Title | Format | Eps | Score | Studio | Source | Genres | Origin | Premiere / Broadcast | Related | Links |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
         ]
     )
 
@@ -735,11 +903,25 @@ def render_markdown(dataset: dict[str, Any]) -> str:
         title = (e.get("title_english") or e.get("title") or "Untitled").replace("|", "\\|")
         fmt = e.get("format") or "—"
         eps = str(e["episodes"]) if e.get("episodes") is not None else "?"
+        score = str(e["score"]) if e.get("score") is not None else "—"
+        studio = (e.get("studio") or "—").replace("|", "\\|")
+        source = (e.get("source") or "—").replace("|", "\\|")
+        genres = (e.get("genres") or "—").replace("|", "\\|")
+        origin = (e.get("origin") or "—").replace("|", "\\|")
+        cover = f'<img src="{e["cover_url"]}" width="48" />' if e.get("cover_url") else "—"
         schedule = e.get("premiered_on") or "TBA"
         if e.get("broadcast_day"):
             schedule = f"{schedule} ({e['broadcast_day']})"
-        sequel_badge = "Yes" if e.get("is_sequel") else "New"
-        rel_summary = _format_relations_summary(e.get("relations") or []).replace("|", "\\|")
+        rels = [r for r in (e.get("relations") or []) if r.get("relation_type") in ("PREQUEL", "PARENT")]
+        if rels:
+            rel_lines = []
+            for r in rels:
+                rel_type = r.get("relation_type", "RELATED")
+                rel_title = (r.get("title") or "").replace("|", "\\|")
+                rel_lines.append(f"{rel_type}: {rel_title}")
+            rel_summary = "<br>".join(rel_lines)
+        else:
+            rel_summary = "New Anime"
 
         links = []
         if e.get("mal_url"):
@@ -749,7 +931,7 @@ def render_markdown(dataset: dict[str, Any]) -> str:
         links_str = " · ".join(links) if links else "—"
 
         lines.append(
-            f"| {title} | {fmt} | {eps} | {schedule} | {sequel_badge} | {rel_summary} | {links_str} |"
+            f"| {cover} | {title} | {fmt} | {eps} | {score} | {studio} | {source} | {genres} | {origin} | {schedule} | {rel_summary} | {links_str} |"
         )
 
     lines.append("")
@@ -821,6 +1003,11 @@ def write_outputs(
                 "title_english",
                 "format",
                 "episodes",
+                "score",
+                "studio",
+                "source",
+                "genres",
+                "origin",
                 "status",
                 "premiered_on",
                 "is_sequel",
@@ -839,6 +1026,11 @@ def write_outputs(
                     e.get("title_english", ""),
                     e.get("format", ""),
                     e.get("episodes") if e.get("episodes") is not None else "",
+                    e.get("score") if e.get("score") is not None else "",
+                    e.get("studio", ""),
+                    e.get("source", ""),
+                    e.get("genres", ""),
+                    e.get("origin", ""),
                     e.get("status", ""),
                     e.get("premiered_on") or "",
                     "true" if e.get("is_sequel") else "false",
@@ -905,7 +1097,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--include-adult",
         action="store_true",
-        help="Include 18+/adult-rated entries (excluded by default).",
+        default=True,
+        help="Include 18+/adult-rated entries (included by default).",
     )
     parser.add_argument(
         "--out-dir",
@@ -925,6 +1118,151 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def expand_anilist_prequels(
+    entries: list[dict[str, Any]],
+    *,
+    request_fn: RequestFn = request_json,
+    limiter: RateLimiter | None = None,
+    max_depth: int = 8,
+) -> None:
+    """Walk AniList PREQUEL chains so multi-season shows include all earlier prequels."""
+    query = """
+    query ($id: Int) {
+      Media(id: $id, type: ANIME) {
+        relations {
+          edges {
+            relationType
+            node {
+              id
+              idMal
+              type
+              title { romaji english }
+            }
+          }
+        }
+      }
+    }
+    """
+    cache: dict[int, list[dict[str, Any]]] = {}
+
+    for entry in entries:
+        rels = entry.get("relations") or []
+        seen_ids = {r.get("anilist_id") for r in rels if r.get("anilist_id")}
+        queue = [r.get("anilist_id") for r in rels if r.get("relation_type") == "PREQUEL" and r.get("anilist_id")]
+        depth = 0
+
+        while queue and depth < max_depth:
+            next_queue: list[int] = []
+            for al_id in queue:
+                if al_id not in cache:
+                    try:
+                        resp = request_fn(
+                            ANILIST_URL,
+                            method="POST",
+                            payload={"query": query, "variables": {"id": al_id}},
+                            limiter=limiter,
+                        )
+                        edges = (((resp.get("data") or {}).get("Media") or {}).get("relations") or {}).get("edges") or []
+                        cache[al_id] = [
+                            {
+                                "relation_type": edge.get("relationType"),
+                                "mal_id": (edge.get("node") or {}).get("idMal"),
+                                "anilist_id": (edge.get("node") or {}).get("id"),
+                                "title": ((edge.get("node") or {}).get("title") or {}).get("english")
+                                or ((edge.get("node") or {}).get("title") or {}).get("romaji")
+                                or "",
+                            }
+                            for edge in edges
+                            if (edge.get("node") or {}).get("type") == "ANIME" and edge.get("relationType") == "PREQUEL"
+                        ]
+                    except Exception:
+                        cache[al_id] = []
+
+                for preq in cache[al_id]:
+                    pid = preq.get("anilist_id")
+                    if pid and pid not in seen_ids:
+                        seen_ids.add(pid)
+                        rels.append(preq)
+                        next_queue.append(pid)
+            queue = next_queue
+            depth += 1
+
+
+def filter_leftovers_via_gemini(
+    leftovers: list[dict[str, Any]],
+    api_key: str,
+    *,
+    request_fn: RequestFn = request_json,
+    limiter: RateLimiter | None = None,
+    batch_size: int = 20,
+) -> list[dict[str, Any]]:
+    """Batch-verify single-source leftover entries with Gemini (gemma-4-31b-it fallback)."""
+    kept: list[dict[str, Any]] = []
+    for i in range(0, len(leftovers), batch_size):
+        chunk = leftovers[i : i + batch_size]
+        items = [
+            {
+                "idx": idx,
+                "title": e.get("title_english") or e.get("title") or "Unknown",
+                "synopsis": (e.get("synopsis") or "")[:400],
+            }
+            for idx, e in enumerate(chunk)
+        ]
+        prompt = (
+            "You are an anime genre classifier. Determine whether each anime below is a TRUE ISEKAI.\n\n"
+            "DEFINITION — TRUE ISEKAI requires ALL of these:\n"
+            "1. A character is transported, summoned, or reborn FROM one distinct world INTO a genuinely different world.\n"
+            "2. The destination world has fundamentally different rules (e.g., medieval fantasy vs. modern Earth).\n"
+            "3. The character retains memories or awareness of their previous world.\n\n"
+            "EXCLUDE (mark is_isekai: false) any anime that ONLY matches these patterns:\n"
+            "• SAME-WORLD TIME SKIP / RESURRECTION — character dies and is revived far in the future of the SAME "
+            "world (e.g., Demon Lord 2099, Trigun, Dr. Stone, Astra Lost in Space).\n"
+            "• VIRTUAL REALITY / GAME WORLD — character is trapped in or playing a VR game, MMO, or digital space "
+            "while their real body stays in the original world (e.g., Sword Art Online, .hack, Accel World).\n"
+            "• REVERSE-ISEKAI — a fantasy/other-world being comes TO modern Earth, not FROM it "
+            "(e.g., The Devil is a Part-Timer!, Jahy-sama, Miss Kobayashi's Dragon Maid).\n"
+            "• DREAM / HALLUCINATION / MENTAL WORLD — character enters a dream, mindscape, or illusory world that "
+            "is not a real, persistent alternate world.\n"
+            "• AFTERLIFE ONLY — character dies and goes to heaven, hell, or limbo without being reborn into a "
+            "living world with a new life (pure afterlife settings like Angel Beats).\n"
+            "• TIME TRAVEL (SAME WORLD) — character travels to the past or future of their own world without "
+            "crossing into a different one (e.g., Steins;Gate, Erased, Tokyo Revengers, Re:LIFE).\n"
+            "• PARALLEL EARTH — character visits an alternate version of modern Earth that is essentially the same "
+            "type of world, not a fundamentally different one.\n"
+            "• NATIVE FANTASY — all characters are native to the fantasy world; nobody was transported from elsewhere "
+            "(e.g., Frieren, Fairy Tail, One Piece).\n"
+            "• SUMMONED CREATURE / FAMILIAR — a creature is summoned as a tool or pet, but the story is not about "
+            "that creature adapting to a new world.\n"
+            "• SPACE TRAVEL / STRANDED ON ALIEN PLANET — characters travel to another planet via spaceship or "
+            "technology, not via magical/supernatural transportation (e.g., Kanata no Astra).\n\n"
+            "Return ONLY a JSON array of objects: [{\"idx\": 0, \"is_isekai\": true}, ...].\n\n"
+            f"{json.dumps(items, ensure_ascii=False)}"
+        )
+        payload = {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {"responseMimeType": "application/json"},
+        }
+        verdicts: dict[int, bool] | None = None
+        for model in ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemma-4-31b-it"):
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={urllib.parse.quote(api_key)}"
+            try:
+                resp = request_fn(url, method="POST", payload=payload, limiter=limiter)
+                raw_text = (
+                    ((((resp.get("candidates") or [{}])[0]).get("content") or {}).get("parts") or [{}])[0]
+                ).get("text", "")
+                parsed = json.loads(raw_text)
+                if isinstance(parsed, list):
+                    verdicts = {int(r["idx"]): bool(r["is_isekai"]) for r in parsed if "idx" in r and "is_isekai" in r}
+                    break
+            except Exception as exc:
+                print(f"Warning: Gemini ({model}) batch check failed: {exc}", file=sys.stderr)
+
+        for idx, e in enumerate(chunk):
+            if verdicts is None or verdicts.get(idx, True):
+                kept.append(e)
+    return kept
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     tag_name, mal_genre_id, tag_slug = resolve_tag_filter(args.tag, args.mal_genre_id)
@@ -937,7 +1275,7 @@ def main(argv: list[str] | None = None) -> int:
     allowed_formats = {fmt.strip().upper() for fmt in args.formats.split(",") if fmt.strip()}
 
     # Pace Jikan at ~1 req/s (well below 3 req/s & 60 req/min) to avoid 429s
-    jikan_limiter = RateLimiter(1.1)
+    jikan_limiter = RateLimiter(1.5)
     anilist_limiter = RateLimiter(0.75)
 
     sources_used: list[str] = []
@@ -995,6 +1333,17 @@ def main(argv: list[str] | None = None) -> int:
         allowed_formats=allowed_formats,
         jikan_relation_lookup=relation_fallback,
     )
+    if anilist_raw:
+        expand_anilist_prequels(entries, limiter=anilist_limiter)
+
+    gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if gemini_key and len(sources_used) >= 2 and tag_name.strip().lower() == "isekai":
+        gemini_limiter = RateLimiter(4.2)
+        both = [e for e in entries if len(e.get("discovered_via") or []) >= 2]
+        leftovers = [e for e in entries if len(e.get("discovered_via") or []) < 2]
+        if leftovers:
+            entries = both + filter_leftovers_via_gemini(leftovers, gemini_key, limiter=gemini_limiter)
+
     dataset = build_dataset(season, year, sources_used, entries, tag=tag_name, tag_slug=tag_slug)
 
     if args.dry_run:
