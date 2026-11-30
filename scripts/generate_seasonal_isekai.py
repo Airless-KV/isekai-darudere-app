@@ -862,8 +862,8 @@ def render_markdown(dataset: dict[str, Any]) -> str:
 
     lines.extend(
         [
-            "| Title | Format | Eps | Premiere / Broadcast | Sequel? | Related Sequels / OVAs | Links |",
-            "| --- | --- | --- | --- | --- | --- | --- |",
+            "| Title | Format | Eps | Score | Studio | Premiere / Broadcast | Sequel? | Related Sequels / OVAs | Links |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
         ]
     )
 
@@ -871,6 +871,8 @@ def render_markdown(dataset: dict[str, Any]) -> str:
         title = (e.get("title_english") or e.get("title") or "Untitled").replace("|", "\\|")
         fmt = e.get("format") or "—"
         eps = str(e["episodes"]) if e.get("episodes") is not None else "?"
+        score = str(e["score"]) if e.get("score") is not None else "—"
+        studio = (e.get("studio") or "—").replace("|", "\\|")
         schedule = e.get("premiered_on") or "TBA"
         if e.get("broadcast_day"):
             schedule = f"{schedule} ({e['broadcast_day']})"
@@ -885,7 +887,7 @@ def render_markdown(dataset: dict[str, Any]) -> str:
         links_str = " · ".join(links) if links else "—"
 
         lines.append(
-            f"| {title} | {fmt} | {eps} | {schedule} | {sequel_badge} | {rel_summary} | {links_str} |"
+            f"| {title} | {fmt} | {eps} | {score} | {studio} | {schedule} | {sequel_badge} | {rel_summary} | {links_str} |"
         )
 
     lines.append("")
