@@ -210,7 +210,17 @@ jobs:
           from collections import Counter
           from pathlib import Path
 
-          md_files = sorted(glob.glob("dist/release/*.md"))
+          season_order = {"winter": 0, "spring": 1, "summer": 2, "fall": 3}
+          def md_sort_key(path: str):
+              name = Path(path).stem
+              parts = name.rsplit("-", 2)
+              if len(parts) == 3 and parts[1] in season_order and parts[2].isdigit():
+                  return (int(parts[2]), season_order[parts[1]], path)
+              if len(parts) >= 2 and parts[-1].isdigit():
+                  return (int(parts[-1]), 99, path)
+              return (9999, 99, path)
+
+          md_files = sorted(glob.glob("dist/release/*.md"), key=md_sort_key)
           seasonal_md = [f for f in md_files if any(f"-{s}-" in f for s in ("winter", "spring", "summer", "fall"))]
           if "${{ inputs.mode }}" == "year" and seasonal_md:
               md_files = seasonal_md
