@@ -13,6 +13,7 @@ import datetime as dt
 import html
 import json
 import re
+import socket
 import sys
 import time
 import urllib.error
@@ -23,6 +24,16 @@ from pathlib import Path
 from typing import Any, Callable
 
 JIKAN_BASE_URL = "https://api.jikan.moe/v4"
+
+# Force IPv4 resolution so IPv4-only runners (e.g. GitHub Actions) don't fail on IPv6-first DNS
+_orig_getaddrinfo = socket.getaddrinfo
+
+
+def _ipv4_getaddrinfo(host: Any, port: Any, family: int = 0, type: int = 0, proto: int = 0, flags: int = 0) -> Any:
+    return _orig_getaddrinfo(host, port, socket.AF_INET, type, proto, flags)
+
+
+socket.getaddrinfo = _ipv4_getaddrinfo
 ANILIST_URL = "https://graphql.anilist.co"
 USER_AGENT = "isekai-darudere/0.1 (+https://github.com/Airless-KV/isekai-darudere)"
 
