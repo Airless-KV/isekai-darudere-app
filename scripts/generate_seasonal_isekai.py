@@ -1187,34 +1187,55 @@ def expand_anilist_prequels(
             depth += 1
 
 
-def is_isekai_via_gemini(
-    entry: dict[str, Any],
+def filter_leftovers_via_gemini(
+    leftovers: list[dict[str, Any]],
     api_key: str,
     *,
     request_fn: RequestFn = request_json,
     limiter: RateLimiter | None = None,
-) -> bool:
-    """Ask Gemini Flash if a single-source leftover entry is actually an isekai."""
-    title = entry.get("title_english") or entry.get("title") or "Unknown"
-    synopsis = (entry.get("synopsis") or "")[:600]
-    prompt = (
-        f"Title: {title}\n"
-        f"Synopsis: {synopsis}\n\n"
-        "Is this anime an isekai (a protagonist transported, summoned, or reincarnated into another world)? "
-        "Reply ONLY with YES or NO."
-    )
-    payload = {"contents": [{"parts": [{"text": prompt}]}]}
-    for model in ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite"):
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={urllib.parse.quote(api_key)}"
-        try:
-            resp = request_fn(url, method="POST", payload=payload, limiter=limiter)
-            text = (
-                ((((resp.get("candidates") or [{}])[0]).get("content") or {}).get("parts") or [{}])[0]
-            ).get("text", "")
-            return text.strip().upper().startswith("YES")
-        except Exception as exc:
-            print(f"Warning: Gemini ({model}) check failed for '{title}': {exc}", file=sys.stderr)
-    return True
+    batch_size: int = 20,
+) -> list[dict[str, Any]]:
+    """Batch-verify single-source leftover entries with Gemini (gemma-4-31b-it fallback)."""
+    kept: list[dict[str, Any]] = []
+    for i in range(0, len(leftovers), batch_size):
+        chunk = leftovers[i : i + batch_size]
+        items = [
+            {
+                "idx": idx,
+                "title": e.get("title_english") or e.get("title") or "Unknown",
+                "synopsis": (e.get("synopsis") or "")[:400],
+            }
+            for idx, e in enumerate(chunk)
+        ]
+        prompt = (
+            "Classify each anime as isekai (protagonist transported, summoned, or reincarnated into another world; "
+            "exclude pure VRMMO games and reverse-isekai).\n"
+            "Return ONLY a JSON array of objects: [{\"idx\": 0, \"is_isekai\": true}, ...].\n\n"
+            f"{json.dumps(items, ensure_ascii=False)}"
+        )
+        payload = {
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {"responseMimeType": "application/json"},
+        }
+        verdicts: dict[int, bool] | None = None
+        for model in ("gemini-3.5-flash-lite", "gemma-4-31b-it"):
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={urllib.parse.quote(api_key)}"
+            try:
+                resp = request_fn(url, method="POST", payload=payload, limiter=limiter)
+                raw_text = (
+                    ((((resp.get("candidates") or [{}])[0]).get("content") or {}).get("parts") or [{}])[0]
+                ).get("text", "")
+                parsed = json.loads(raw_text)
+                if isinstance(parsed, list):
+                    verdicts = {int(r["idx"]): bool(r["is_isekai"]) for r in parsed if "idx" in r and "is_isekai" in r}
+                    break
+            except Exception as exc:
+                print(f"Warning: Gemini ({model}) batch check failed: {exc}", file=sys.stderr)
+
+        for idx, e in enumerate(chunk):
+            if verdicts is None or verdicts.get(idx, True):
+                kept.append(e)
+    return kept
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1293,13 +1314,10 @@ def main(argv: list[str] | None = None) -> int:
     gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if gemini_key and len(sources_used) >= 2 and tag_name.strip().lower() == "isekai":
         gemini_limiter = RateLimiter(4.2)
-        verified: list[dict[str, Any]] = []
-        for e in entries:
-            if len(e.get("discovered_via") or []) >= 2:
-                verified.append(e)
-            elif is_isekai_via_gemini(e, gemini_key, limiter=gemini_limiter):
-                verified.append(e)
-        entries = verified
+        both = [e for e in entries if len(e.get("discovered_via") or []) >= 2]
+        leftovers = [e for e in entries if len(e.get("discovered_via") or []) < 2]
+        if leftovers:
+            entries = both + filter_leftovers_via_gemini(leftovers, gemini_key, limiter=gemini_limiter)
 
     dataset = build_dataset(season, year, sources_used, entries, tag=tag_name, tag_slug=tag_slug)
 
