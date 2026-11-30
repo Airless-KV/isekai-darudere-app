@@ -180,7 +180,38 @@ jobs:
         id: notes
         run: |
           md_file=$(ls dist/release/*.md 2>/dev/null | head -n 1 || true)
-          echo "body_path=${md_file}" >> "$GITHUB_OUTPUT"
+          if [ -n "$md_file" ]; then
+            python3 - "$md_file" <<'EOF'
+          import sys, urllib.parse
+          from collections import Counter
+          from pathlib import Path
+
+          src = Path(sys.argv[1]).read_text(encoding="utf-8").splitlines()
+          colors = {"PREQUEL": "blue", "SEQUEL": "purple", "SPIN_OFF": "orange", "SIDE_STORY": "yellow", "PARENT": "teal", "ALTERNATIVE": "lightgrey"}
+          out = []
+          for line in src:
+              if line.startswith("| ") and not line.startswith("| Cover |") and not line.startswith("| --- |"):
+                  parts = line.split(" | ")
+                  if len(parts) >= 12:
+                      rel_col = parts[10]
+                      if rel_col == "New Anime":
+                          parts[10] = "![New Anime](https://img.shields.io/badge/New%20Anime-brightgreen)"
+                      else:
+                          counts = Counter(item.split(":", 1)[0].strip() for item in rel_col.split("<br>") if ":" in item)
+                          badges = []
+                          for rtype, cnt in counts.items():
+                              c = colors.get(rtype, "informational")
+                              label = urllib.parse.quote(rtype.replace("_", " "))
+                              badges.append(f"![{rtype}-{cnt}](https://img.shields.io/badge/{label}-{cnt}-{c})")
+                          parts[10] = " ".join(badges) if badges else rel_col
+                      line = " | ".join(parts)
+              out.append(line)
+          Path("dist/release-body.md").write_text("\n".join(out) + "\n", encoding="utf-8")
+          EOF
+            echo "body_path=dist/release-body.md" >> "$GITHUB_OUTPUT"
+          else
+            echo "body_path=" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Publish to GitHub Releases
         uses: softprops/action-gh-release@v2
