@@ -1419,13 +1419,40 @@ def main(argv: list[str] | None = None) -> int:
         if anilist_raw:
             expand_anilist_prequels(season_entries, limiter=anilist_limiter)
 
+        verified_types: dict[int, str] = {}
+        for e in all_entries + season_entries:
+            if len(e.get("discovered_via") or []) >= 2:
+                for eid in (e.get("anilist_id"), e.get("mal_id")):
+                    if eid:
+                        verified_types[eid] = e.get("isekai_type") or "standard"
+
         gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
         if gemini_key and len(cur_sources) >= 2 and tag_name.strip().lower() == "isekai":
             gemini_limiter = RateLimiter(4.2)
             both = [e for e in season_entries if len(e.get("discovered_via") or []) >= 2]
-            leftovers = [e for e in season_entries if len(e.get("discovered_via") or []) < 2]
-            if leftovers:
-                season_entries = both + filter_leftovers_via_gemini(leftovers, gemini_key, limiter=gemini_limiter)
+            auto_kept: list[dict[str, Any]] = []
+            to_check: list[dict[str, Any]] = []
+            for e in season_entries:
+                if len(e.get("discovered_via") or []) >= 2:
+                    continue
+                inherited = None
+                for r in e.get("relations") or []:
+                    if r.get("relation_type") in ("PREQUEL", "PARENT"):
+                        for rid in (r.get("anilist_id"), r.get("mal_id")):
+                            if rid and rid in verified_types:
+                                inherited = verified_types[rid]
+                                break
+                    if inherited:
+                        break
+                if inherited:
+                    e["isekai_type"] = inherited
+                    auto_kept.append(e)
+                else:
+                    to_check.append(e)
+            if to_check:
+                season_entries = both + auto_kept + filter_leftovers_via_gemini(to_check, gemini_key, limiter=gemini_limiter)
+            else:
+                season_entries = both + auto_kept
 
         for e in season_entries:
             k = (e.get("mal_id"), e.get("anilist_id"), e.get("title"))
