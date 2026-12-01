@@ -85,7 +85,7 @@ class FilteringAndFetchTests(unittest.TestCase):
         self.assertNotIn("genre", seen_vars[0])
         self.assertEqual(seen_vars[2].get("genre"), ["Fantasy"])
         self.assertNotIn("tag", seen_vars[2])
-        self.assertEqual(seen_vars[2].get("genre"), ["Slice of Life"])
+        self.assertEqual(seen_vars[3].get("genre"), ["Slice of Life"])
 
     def test_fetch_jikan_season_paginates_filters_and_dedups(self) -> None:
         calls: list[str] = []
