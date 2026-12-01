@@ -608,8 +608,6 @@ def _anilist_filter_variables(tag_name: str) -> dict[str, list[str]]:
     official_genre = ANILIST_OFFICIAL_GENRES.get(tag_name.strip().lower())
     if official_genre:
         return {"genre": [official_genre]}
-    if tag_name.strip().lower() == "isekai":
-        return {"tag": ["Isekai", "Reverse Isekai"]}
     return {"tag": [tag_name.strip()]}
 
 
@@ -636,6 +634,22 @@ def fetch_anilist_season(
         request_fn=request_fn,
         limiter=limiter,
     )
+    if tag_name.strip().lower() == "isekai":
+        rev_media = _run_anilist_paged_query(
+            {
+                "season": season.upper(),
+                "seasonYear": year,
+                "tag": ["Reverse Isekai"],
+                **adult_var,
+            },
+            request_fn=request_fn,
+            limiter=limiter,
+        )
+        seen_ids = {item.get("id") for item in media if item.get("id") is not None}
+        for item in rev_media:
+            if item.get("id") not in seen_ids:
+                seen_ids.add(item.get("id"))
+                media.append(item)
 
     if include_continuing:
         releasing = _run_anilist_paged_query(
