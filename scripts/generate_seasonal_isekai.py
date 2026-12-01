@@ -608,6 +608,8 @@ def _anilist_filter_variables(tag_name: str) -> dict[str, list[str]]:
     official_genre = ANILIST_OFFICIAL_GENRES.get(tag_name.strip().lower())
     if official_genre:
         return {"genre": [official_genre]}
+    if tag_name.strip().lower() == "isekai":
+        return {"tag": ["Isekai", "Reverse Isekai"]}
     return {"tag": [tag_name.strip()]}
 
 
@@ -653,13 +655,14 @@ def fetch_anilist_season(
 
     if tag_name.strip().lower() not in ANILIST_OFFICIAL_GENRES:
         target = tag_name.strip().lower()
+        accepted_tags = {"isekai", "reverse isekai"} if target == "isekai" else {target}
         filtered: list[dict[str, Any]] = []
         for item in media:
             item_tags = item.get("tags")
             if item_tags is None:
                 filtered.append(item)
             elif any(
-                (t.get("name") or "").strip().lower() == target and (t.get("rank") or 0) >= 20
+                (t.get("name") or "").strip().lower() in accepted_tags and (t.get("rank") or 0) >= 20
                 for t in item_tags
             ):
                 filtered.append(item)
