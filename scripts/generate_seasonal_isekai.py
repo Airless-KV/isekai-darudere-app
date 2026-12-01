@@ -752,6 +752,15 @@ def normalize_anilist_entry(raw: dict[str, Any]) -> dict[str, Any]:
     avg_score = raw.get("averageScore")
     al_score = round(avg_score / 10.0, 2) if isinstance(avg_score, (int, float)) else None
 
+    tag_ranks = {t.get("name"): t.get("rank", 0) for t in (raw.get("tags") or []) if t.get("name")}
+    al_synopsis = _clean_text(raw.get("description"))
+    if tag_ranks.get("Reverse Isekai", 0) >= 60:
+        isekai_type = "reverse"
+    elif (tag_ranks.get("Virtual World", 0) >= 60 or tag_ranks.get("Video Games", 0) >= 60) and ENTRAPMENT_PATTERN.search(al_synopsis):
+        isekai_type = "vrmmo_trapped"
+    else:
+        isekai_type = "standard"
+
     return {
         "id": f"mal-{mal_id}" if mal_id else f"al-{anilist_id}",
         "mal_id": mal_id,
@@ -776,6 +785,7 @@ def normalize_anilist_entry(raw: dict[str, Any]) -> dict[str, Any]:
         "mal_url": f"https://myanimelist.net/anime/{mal_id}" if mal_id else "",
         "anilist_url": raw.get("siteUrl") or (f"https://anilist.co/anime/{anilist_id}" if anilist_id else ""),
         "relations": relations,
+        "isekai_type": isekai_type,
         "discovered_via": ["anilist"],
     }
 
@@ -814,6 +824,7 @@ def _merge_entry(jikan_entry: dict[str, Any] | None, anilist_entry: dict[str, An
             "mal_url": jikan_entry.get("mal_url") or anilist_entry.get("mal_url") or "",
             "anilist_url": anilist_entry.get("anilist_url") or "",
             "relations": anilist_entry.get("relations") or jikan_entry.get("relations") or [],
+            "isekai_type": anilist_entry.get("isekai_type") or jikan_entry.get("isekai_type") or "standard",
             "discovered_via": sorted(
                 set(jikan_entry.get("discovered_via", [])) | set(anilist_entry.get("discovered_via", []))
             ),
@@ -923,7 +934,9 @@ def render_markdown(dataset: dict[str, Any]) -> str:
     entries = dataset["entries"]
     tag_label = dataset.get("tag") or DEFAULT_TAG
     season_title = f"{dataset['season'].title()} {dataset['year']}"
-    sequel_count = sum(1 for e in entries if e.get("is_sequel"))
+    sequel_count = sum(
+        1 for e in entries if any(r.get("relation_type") in DERIVATIVE_RELATION_TYPES for r in (e.get("relations") or []))
+    )
     new_count = len(entries) - sequel_count
 
     lines = [

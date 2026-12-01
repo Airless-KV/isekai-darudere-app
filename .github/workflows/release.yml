@@ -255,9 +255,9 @@ jobs:
                   if line.startswith("| ") and not line.startswith("| Cover |") and not line.startswith("| --- |"):
                       parts = line.split(" | ")
                       if len(parts) >= 13:
-                          type_col = parts[3].strip()
+                          type_col = parts[2].strip()
                           tc = type_colors.get(type_col, "slate")
-                          parts[3] = f"![{type_col}](https://img.shields.io/badge/{urllib.parse.quote(type_col)}-{tc}?style=for-the-badge)"
+                          parts[2] = f"![{type_col}](https://img.shields.io/badge/{urllib.parse.quote(type_col)}-{tc}?style=for-the-badge)"
                           score_col = parts[5].strip()
                           if score_col and score_col != "—":
                               try:
