@@ -81,7 +81,7 @@ class FilteringAndFetchTests(unittest.TestCase):
         gen.fetch_anilist_season(2026, "fall", tag_name="Fantasy", request_fn=fake_req)
         gen.fetch_anilist_season(2026, "fall", tag_name="slice of life", request_fn=fake_req)
 
-        self.assertEqual(seen_vars[0].get("tag"), ["Isekai"])
+        self.assertEqual(seen_vars[0].get("tag"), ["Isekai", "Reverse Isekai"])
         self.assertNotIn("genre", seen_vars[0])
         self.assertEqual(seen_vars[1].get("genre"), ["Fantasy"])
         self.assertNotIn("tag", seen_vars[1])
