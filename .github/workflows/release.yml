@@ -246,25 +246,29 @@ jobs:
           seasonal_md = [f for f in md_files if any(f"-{s}-" in f for s in ("winter", "spring", "summer", "fall"))]
           if "${{ inputs.mode }}" == "year" and seasonal_md:
               md_files = seasonal_md
-          colors = {"PREQUEL": "blue", "SEQUEL": "purple", "SPIN_OFF": "orange", "SIDE_STORY": "yellow", "PARENT": "teal", "ALTERNATIVE": "lightgrey"}
+          colors = {"PREQUEL": "blue", "SEQUEL": "purple", "SPIN_OFF": "orange", "SIDE_STORY": "yellow", "PARENT": "teal", "ALTERNATIVE": "blueviolet"}
+          type_colors = {"Standard": "slate", "Reverse Isekai": "purple", "VRMMO": "orange"}
 
           def format_md(text: str) -> str:
               out = []
               for line in text.splitlines():
                   if line.startswith("| ") and not line.startswith("| Cover |") and not line.startswith("| --- |"):
                       parts = line.split(" | ")
-                      if len(parts) >= 12:
-                          score_col = parts[4].strip()
+                      if len(parts) >= 13:
+                          type_col = parts[3].strip()
+                          tc = type_colors.get(type_col, "slate")
+                          parts[3] = f"![{type_col}](https://img.shields.io/badge/{urllib.parse.quote(type_col)}-{tc}?style=for-the-badge)"
+                          score_col = parts[5].strip()
                           if score_col and score_col != "—":
                               try:
                                   val = float(score_col)
                                   sc = "brightgreen" if val >= 7.5 else ("yellow" if val >= 6.0 else "red")
                               except ValueError:
                                   sc = "lightgrey"
-                              parts[4] = f"![{score_col}](https://img.shields.io/badge/{urllib.parse.quote(score_col)}-{sc}?style=for-the-badge)"
-                          rel_col = parts[10]
+                              parts[5] = f"![{score_col}](https://img.shields.io/badge/{urllib.parse.quote(score_col)}-{sc}?style=for-the-badge)"
+                          rel_col = parts[11]
                           if rel_col == "New Anime":
-                              parts[10] = "![New Anime](https://img.shields.io/badge/New%20Anime-brightgreen?style=for-the-badge)"
+                              parts[11] = "![New Anime](https://img.shields.io/badge/New%20Anime-brightgreen?style=for-the-badge)"
                           else:
                               counts = Counter(item.split(":", 1)[0].strip() for item in rel_col.split("<br>") if ":" in item)
                               badges = []
@@ -272,7 +276,7 @@ jobs:
                                   c = colors.get(rtype, "informational")
                                   label = urllib.parse.quote(rtype.replace("_", " "))
                                   badges.append(f"![{rtype}-{cnt}](https://img.shields.io/badge/{label}-{cnt}-{c}?style=for-the-badge)")
-                              parts[10] = " ".join(badges) if badges else rel_col
+                              parts[11] = " ".join(badges) if badges else rel_col
                           line = " | ".join(parts)
                   out.append(line)
               return "\n".join(out)

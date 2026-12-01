@@ -78,6 +78,54 @@ ANIME_RELATION_TYPES = {
     "OTHER",
 }
 
+DERIVATIVE_RELATION_TYPES = {"PREQUEL", "PARENT", "ALTERNATIVE"}
+
+ENTRAPMENT_PATTERN = re.compile(
+    r"\b(trapped|cannot log out|unable to log out|log out|death game|"
+    r"shut down|coma|transported into (the|a) game|stuck inside)\b",
+    re.IGNORECASE,
+)
+
+
+def classify_isekai(
+    mal_themes: list[str],
+    anilist_tags: list[dict[str, Any]],
+    synopsis: str,
+    fmt: str,
+    relations: list[dict[str, Any]],
+    verified_parent_ids: set[int],
+) -> str | None:
+    """Classify an anime into 'standard', 'reverse', 'vrmmo_trapped', or None (exclude)."""
+    tag_ranks = {t["name"]: t.get("rank", 0) for t in anilist_tags}
+
+    # 1. Drop one-off movies/specials tied to a non-isekai parent franchise
+    if fmt in {"MOVIE", "OVA", "SPECIAL"}:
+        parents = [r.get("anilist_id") for r in relations if r.get("relation_type") == "PARENT" and r.get("anilist_id")]
+        if parents and not any(pid in verified_parent_ids for pid in parents):
+            return None
+
+    # 2. Check Reverse Isekai first (AniList distinguishes it; MAL does not)
+    if tag_ranks.get("Reverse Isekai", 0) >= 60:
+        return "reverse"
+
+    has_mal_isekai = "Isekai" in mal_themes
+    has_al_isekai = tag_ranks.get("Isekai", 0) >= 60
+    if not (has_mal_isekai or has_al_isekai):
+        return None
+
+    # 3. Separate VRMMO titles into trapped vs. recreational
+    is_vrmmo = (
+        "Video Game" in mal_themes
+        or tag_ranks.get("Virtual World", 0) >= 60
+        or tag_ranks.get("Video Games", 0) >= 60
+    )
+    if is_vrmmo:
+        if ENTRAPMENT_PATTERN.search(synopsis or ""):
+            return "vrmmo_trapped"
+        return None  # Recreational VRMMO (e.g., Bofuri, Shangri-La Frontier)
+
+    return "standard"
+
 ANILIST_SEASON_QUERY = """
 query ($page: Int, $perPage: Int, $season: MediaSeason, $seasonYear: Int,
        $status: MediaStatus, $tag: [String], $genre: [String], $isAdult: Boolean) {
@@ -894,13 +942,16 @@ def render_markdown(dataset: dict[str, Any]) -> str:
 
     lines.extend(
         [
-            "| Cover | Title | Format | Eps | Score | Studio | Source | Genres | Origin | Premiere / Broadcast | Related | Links |",
-            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+            "| Cover | Title | Type | Format | Eps | Score | Studio | Source | Genres | Origin | Premiere / Broadcast | Related | Links |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
         ]
     )
 
+    type_labels = {"standard": "Standard", "reverse": "Reverse Isekai", "vrmmo_trapped": "VRMMO"}
+
     for e in entries:
         title = (e.get("title_english") or e.get("title") or "Untitled").replace("|", "\\|")
+        type_label = type_labels.get(e.get("isekai_type") or "standard", "Standard")
         fmt = e.get("format") or "—"
         eps = str(e["episodes"]) if e.get("episodes") is not None else "?"
         score = str(e["score"]) if e.get("score") is not None else "—"
@@ -912,7 +963,7 @@ def render_markdown(dataset: dict[str, Any]) -> str:
         schedule = e.get("premiered_on") or "TBA"
         if e.get("broadcast_day"):
             schedule = f"{schedule} ({e['broadcast_day']})"
-        rels = [r for r in (e.get("relations") or []) if r.get("relation_type") in ("PREQUEL", "PARENT")]
+        rels = [r for r in (e.get("relations") or []) if r.get("relation_type") in DERIVATIVE_RELATION_TYPES]
         if rels:
             rel_lines = []
             for r in rels:
@@ -931,7 +982,7 @@ def render_markdown(dataset: dict[str, Any]) -> str:
         links_str = " · ".join(links) if links else "—"
 
         lines.append(
-            f"| {cover} | {title} | {fmt} | {eps} | {score} | {studio} | {source} | {genres} | {origin} | {schedule} | {rel_summary} | {links_str} |"
+            f"| {cover} | {title} | {type_label} | {fmt} | {eps} | {score} | {studio} | {source} | {genres} | {origin} | {schedule} | {rel_summary} | {links_str} |"
         )
 
     lines.append("")
