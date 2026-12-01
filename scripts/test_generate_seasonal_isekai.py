@@ -83,7 +83,7 @@ class FilteringAndFetchTests(unittest.TestCase):
 
         self.assertEqual(seen_vars[0].get("tag"), ["Isekai"])
         self.assertNotIn("genre", seen_vars[0])
-        self.assertEqual(seen_vars[-1].get("genre"), ["Fantasy"])
+        self.assertEqual(seen_vars[2].get("genre"), ["Fantasy"])
         self.assertNotIn("tag", seen_vars[1])
         self.assertEqual(seen_vars[2].get("genre"), ["Slice of Life"])
 
