@@ -1260,7 +1260,7 @@ def filter_leftovers_via_gemini(
             {
                 "idx": idx,
                 "title": e.get("title_english") or e.get("title") or "Unknown",
-                "synopsis": (e.get("synopsis") or "")[:400],
+                "synopsis": e.get("synopsis") or "",
             }
             for idx, e in enumerate(chunk)
         ]
