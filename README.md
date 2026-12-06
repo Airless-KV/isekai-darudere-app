@@ -1,9 +1,15 @@
 # isekai-darudere-app
 
+[![Status: Under Construction](https://img.shields.io/badge/Status-Under%20Construction-F59E0B?style=for-the-badge)](#ci--apk-releases)
 [![Java: 17](https://img.shields.io/badge/Java-17-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white)](#tech-stack--requirements)
 [![Platform: Android](https://img.shields.io/badge/Android-API%2024%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](#tech-stack--requirements)
-[![Data Source: GitHub Releases](https://img.shields.io/badge/Releases-Airless--KV%2Fisekai--darudere-181717?style=for-the-badge&logo=github&logoColor=white)](#how-it-works)
-[![Primary Tracker: MyAnimeList](https://img.shields.io/badge/Tracker-MyAnimeList%20%2F%20AniList-2E51A2?style=for-the-badge&logo=myanimelist&logoColor=white)](#how-it-works)
+[![Data Source: GitHub Releases](https://img.shields.io/badge/Releases-Airless--KV%2Fisekai--darudere-181717?style=for-the-badge&logo=github&logoColor=white)](#features)
+[![Primary Tracker: MyAnimeList](https://img.shields.io/badge/Tracker-MyAnimeList%20%2F%20AniList-2E51A2?style=for-the-badge&logo=myanimelist&logoColor=white)](#features)
+
+> [!WARNING]
+> **🚧 UNDER CONSTRUCTION — WORK IN PROGRESS 🚧**
+>
+> The Android companion has been migrated to `com.airlesskv.isekaidarudere` and builds/syncs with [`Airless-KV/isekai-darudere`](https://github.com/Airless-KV/isekai-darudere/releases), **but UI polish, custom app/notification icons, and signed release builds are still in progress**. Only debug APKs are built right now.
 
 Offline-first Android companion for [**Airless-KV/isekai-darudere**](https://github.com/Airless-KV/isekai-darudere) — browse each season's isekai anime lineup, filter sequels/reverse isekai/VRMMO titles, track premiere countdowns, and ask offline or Gemini-backed questions without running any backend server.
 
