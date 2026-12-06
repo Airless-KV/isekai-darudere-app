@@ -33,14 +33,14 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Kaleo"
+                android:text="Isekai Darudere"
                 android:textColor="@color/text_primary"
                 android:textSize="19sp"
                 android:textStyle="bold" />
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="YOUR CAMPUS, IN THE LOOP"
+                android:text="SEASONAL ISEKAI, SYNCED"
                 android:textColor="@color/text_secondary"
                 android:textSize="9sp"
                 android:letterSpacing="0.12" />
@@ -146,7 +146,7 @@
             android:minHeight="48dp"
             android:maxLines="4"
             android:background="@drawable/chat_input_background"
-            android:hint="Magtanong tungkol sa campus…"
+            android:hint="Ask about seasonal isekai…"
             android:imeOptions="actionSend"
             android:inputType="textCapSentences|textMultiLine"
             android:paddingStart="16dp"
@@ -199,14 +199,14 @@
                 android:layout_height="32dp"
                 android:paddingTop="4dp"
                 android:paddingBottom="4dp"
-                android:contentDescription="Feed"
+                android:contentDescription="Lineup"
                 android:src="@drawable/ic_nav_feed" />
             <TextView
                 android:id="@+id/navPostsLabel"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="Feed"
+                android:text="Lineup"
                 android:textSize="12sp" />
         </LinearLayout>
 
@@ -249,14 +249,14 @@
                 android:layout_height="32dp"
                 android:paddingTop="4dp"
                 android:paddingBottom="4dp"
-                android:contentDescription="Calendar"
+                android:contentDescription="Schedule"
                 android:src="@drawable/ic_nav_calendar" />
             <TextView
                 android:id="@+id/navCalendarLabel"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="Calendar"
+                android:text="Schedule"
                 android:textSize="12sp" />
         </LinearLayout>
     </LinearLayout>

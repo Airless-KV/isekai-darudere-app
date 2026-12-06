@@ -4,13 +4,10 @@
     <!-- Calendar sync: add exam/event dates to the phone calendar -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
-    <!-- Alerts for new announcements and reminders (asked at runtime on Android 13+) -->
+    <!-- Alerts for new seasonal drops and premiere reminders (asked at runtime on Android 13+) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- usesCleartextTraffic: lets the app reach the dev server over plain http
-         (laptop / Wyse). Remove it once the server has an https address. -->
     <application
-        android:name=".KaleoApp"
-        android:usesCleartextTraffic="true"
+        android:name=".IsekaiApp"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -30,5 +27,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 </manifest>

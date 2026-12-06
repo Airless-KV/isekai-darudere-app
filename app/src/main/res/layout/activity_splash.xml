@@ -55,9 +55,9 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:alpha="0"
-            android:text="Kaleo"
+            android:text="Isekai Darudere"
             android:textColor="#FFFFFF"
-            android:textSize="30sp"
+            android:textSize="28sp"
             android:textStyle="bold" />
 
         <TextView
@@ -67,7 +67,7 @@
             android:layout_marginTop="6dp"
             android:alpha="0"
             android:letterSpacing="0.18"
-            android:text="YOUR CAMPUS, IN THE LOOP"
+            android:text="SEASONAL ISEKAI, SYNCED"
             android:textColor="#CCD8FF"
             android:textSize="11sp"
             android:textStyle="bold" />

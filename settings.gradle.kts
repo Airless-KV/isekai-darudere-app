@@ -17,5 +17,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "Kaleo"
+rootProject.name = "isekai-darudere-app"
 include(":app")
